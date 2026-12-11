@@ -1,0 +1,179 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-base-950 font-sans text-ink-100 antialiased;
+    background-image:
+      radial-gradient(1100px 520px at 85% -8%, rgba(79, 140, 255, 0.07), transparent 62%),
+      radial-gradient(800px 420px at 0% 0%, rgba(34, 211, 238, 0.045), transparent 60%);
+    background-attachment: fixed;
+    min-height: 100vh;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #2a3441 transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: #2a3441;
+    border-radius: 999px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::selection {
+    background: rgba(79, 140, 255, 0.28);
+    color: #fff;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgba(79, 140, 255, 0.6);
+    outline-offset: 2px;
+  }
+
+  code,
+  pre,
+  kbd {
+    @apply font-mono;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-xl border border-line/80 bg-base-900/70 shadow-panel;
+  }
+
+  .panel-inset {
+    @apply rounded-lg border border-line/70 bg-base-950/40;
+  }
+
+  .label {
+    @apply mb-1.5 block text-xs font-medium text-ink-300;
+  }
+
+  .hint {
+    @apply mt-1.5 text-xs leading-relaxed text-ink-500;
+  }
+
+  .input {
+    @apply w-full rounded-lg border border-line bg-base-950/70 px-3 py-2 text-sm text-ink-100 placeholder:text-ink-500 transition-colors;
+  }
+
+  .input:hover {
+    @apply border-base-700;
+  }
+
+  .input:focus {
+    @apply border-accent-blue/60 outline-none ring-1 ring-accent-blue/25;
+  }
+
+  .input:disabled {
+    @apply cursor-not-allowed opacity-50;
+  }
+
+  select.input {
+    @apply cursor-pointer pr-8;
+  }
+
+  .table-base {
+    @apply w-full border-collapse text-left text-sm;
+  }
+
+  .table-base thead th {
+    @apply border-b border-line/80 px-4 py-2.5 text-2xs font-semibold uppercase tracking-wider text-ink-500;
+  }
+
+  .table-base tbody td {
+    @apply border-b border-line/50 px-4 py-3 align-middle text-ink-200;
+  }
+
+  .table-base tbody tr:last-child td {
+    @apply border-b-0;
+  }
+
+  .table-base tbody tr {
+    @apply transition-colors hover:bg-base-850/60;
+  }
+
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #111827 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-report {
+    color: #111827 !important;
+  }
+
+  .print-report * {
+    color: #111827 !important;
+    border-color: #cbd5e1 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .print-report .panel {
+    border: 1px solid #cbd5e1 !important;
+    break-inside: avoid;
+    margin-bottom: 14px;
+  }
+
+  .print-report h1,
+  .print-report h2,
+  .print-report h3 {
+    break-after: avoid;
+  }
+
+  .print-report table {
+    font-size: 10px;
+  }
+
+  .print-report a {
+    text-decoration: underline;
+  }
+
+  .print-break {
+    break-before: page;
+  }
+}
