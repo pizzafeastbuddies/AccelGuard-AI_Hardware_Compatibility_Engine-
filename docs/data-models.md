@@ -64,6 +64,19 @@ without fabricating a profile. `AnalysisResult.target_id` references an
 individual `HardwareProfile`; callers may hold multiple target results for a
 multi-target request.
 
+## Curated compatibility knowledge
+
+The bundled compatibility records preserve source-backed facts and their
+limitations. `version_constraints` contains free-text evidence notes; these
+strings are not parsed or machine-evaluated compatibility rules. Structured
+conditions and executable compatibility rules belong to a later analysis-engine
+milestone.
+
+A `supported` status reflects only the scope of the cited evidence, such as a
+documented installation option. It does not imply universal GPU, operating
+system, or workload compatibility. General compatibility facts, release- and
+platform-specific requirements, and unknown pairings remain distinct.
+
 `Project` and `HardwareTarget` remain import aliases for `ProjectProfile` and
 `HardwareProfile`, respectively. They resolve to the same classes, not
 duplicate schemas. The aliases preserve old import names, but not the earlier

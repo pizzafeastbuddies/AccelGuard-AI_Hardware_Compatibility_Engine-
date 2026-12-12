@@ -23,17 +23,31 @@ class CompatibilityRecord(BaseModel):
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
     framework: str = Field(min_length=1)
     backend: str = Field(min_length=1)
-    version_constraints: list[str] = Field(min_length=1)
+    version_constraints: list[str] = Field(
+        min_length=1,
+        description="Free-text evidence notes, not executable compatibility rules.",
+    )
     runtime_requirements: str | None
     driver_requirements: str | None
     hardware_constraints: list[str] = Field(min_length=1)
     os_constraints: list[str] = Field(min_length=1)
-    support_status: Literal["supported", "unsupported", "unknown"]
+    support_status: Literal["supported", "unsupported", "unknown"] = Field(
+        description=(
+            "Evidence status; supported reflects documented options, not universal "
+            "hardware or workload compatibility."
+        )
+    )
     evidence_type: str = Field(min_length=1)
     source_urls: list[str] = Field(min_length=1)
     last_verified: date
     explanation: str = Field(min_length=1)
     limitations: list[str] = Field(min_length=1)
+    general_compatibility_facts: list[str] = Field(default_factory=list)
+    installation_methods: list[str] = Field(default_factory=list)
+    wheel_runtime_dependencies: list[str] = Field(default_factory=list)
+    linux_validated_components: list[str] = Field(default_factory=list)
+    windows_host_driver_requirements: list[str] = Field(default_factory=list)
+    wsl2_guest_runtime_requirements: list[str] = Field(default_factory=list)
     unknown_fields: list[Literal["runtime_requirements", "driver_requirements"]] = (
         Field(default_factory=list)
     )

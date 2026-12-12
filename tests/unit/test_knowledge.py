@@ -39,6 +39,46 @@ def test_unknown_cuda_pairing_remains_unknown_and_explains_null_requirements() -
         "runtime_requirements",
         "driver_requirements",
     }
+    assert any(
+        "minor-version compatibility driver floors" in fact
+        for fact in record.general_compatibility_facts
+    )
+    assert "specific PyTorch wheel" in record.general_compatibility_facts[0]
+
+
+def test_rocm_supported_status_is_limited_to_documented_installation_options() -> None:
+    record = next(
+        record
+        for record in load_pytorch_compatibility_knowledge()
+        if record.backend == "ROCm"
+    )
+
+    assert record.support_status == "supported"
+    assert "Instinct, Radeon, and Ryzen APU" in record.hardware_constraints[0]
+    assert "Ubuntu 26.04" in record.os_constraints[0]
+    assert any(
+        "PyTorch 2.15.0" in constraint for constraint in record.version_constraints
+    )
+    assert any(
+        "ROCm 10.2.0" in constraint for constraint in record.version_constraints
+    )
+    assert record.installation_methods
+    assert "does not mean every GPU family/model" in record.explanation
+
+
+def test_xpu_records_wheel_and_platform_runtime_facts_separately() -> None:
+    record = next(
+        record
+        for record in load_pytorch_compatibility_knowledge()
+        if record.backend == "XPU"
+    )
+
+    assert record.wheel_runtime_dependencies
+    assert record.linux_validated_components
+    assert record.windows_host_driver_requirements
+    assert record.wsl2_guest_runtime_requirements
+    assert "libze-intel-gpu1" in record.wsl2_guest_runtime_requirements[0]
+    assert "no Linux kernel-mode GPU driver" in record.wsl2_guest_runtime_requirements[0]
 
 
 def test_validation_rejects_duplicate_ids() -> None:

@@ -21,10 +21,13 @@
       "https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html"
     ],
     "last_verified": "2026-12-12",
-    "explanation": "The PyTorch page establishes that these CUDA wheel distributions are published, not that a specific wheel, driver, GPU, operating system, or workload combination will work. NVIDIA documents minor-version compatibility driver floors of >=450 for CUDA 11.x, >=525 for CUDA 12.x, and >=580 for CUDA 13.x, subject to feature, PTX, and architecture caveats.",
+    "explanation": "The PyTorch page establishes that these CUDA wheel distributions are published, not that a specific wheel, driver, GPU, operating system, or workload combination will work. The separate NVIDIA facts below describe general CUDA minor-version compatibility floors and do not establish the driver requirement for this exact PyTorch/GPU/workload pairing.",
     "limitations": [
       "Exact PyTorch wheel, driver, GPU, and workload compatibility is unknown.",
       "NVIDIA CUDA minor-version driver floors alone do not validate a PyTorch build or GPU model."
+    ],
+    "general_compatibility_facts": [
+      "NVIDIA documents minor-version compatibility driver floors of >=450 for CUDA 11.x, >=525 for CUDA 12.x, and >=580 for CUDA 13.x, subject to feature, PTX, and architecture caveats; these are not validated driver requirements for this specific PyTorch wheel, GPU, or workload."
     ],
     "unknown_fields": [
       "runtime_requirements",
@@ -36,15 +39,16 @@
     "framework": "PyTorch",
     "backend": "ROCm",
     "version_constraints": [
-      "The official AMD install page lists ROCm 10.2.0 PyTorch 2.15.0 images."
+      "PyTorch 2.15.0 is listed for documented ROCm 10.2.0 image options.",
+      "ROCm 10.2.0 is listed for documented PyTorch 2.15.0 image options."
     ],
     "runtime_requirements": "The listed image uses ROCm 10.2.0; additional host runtime requirements are not established by this record.",
-    "driver_requirements": "The cited install page does not specify a driver version floor.",
+    "driver_requirements": "Install the AMD driver applicable to the selected GPU and operating system according to the ROCm compatibility matrix; this record does not assert a single driver version floor.",
     "hardware_constraints": [
-      "AMD conditions support on supported AMD GPUs and platforms; this record does not assert GPU-specific coverage or a Cartesian product of listed hardware and operating systems."
+      "AMD lists Instinct, Radeon, and Ryzen APU device families for supported options; this record does not assert that every model in those families is supported by every listed installation option."
     ],
     "os_constraints": [
-      "The page lists Ubuntu 26.04 with Python 3.14 and Ubuntu 24.04 with Python 3.12 image options."
+      "The documented image options include Ubuntu 26.04 with Python 3.14 and Ubuntu 24.04 with Python 3.12; these are separate OS/Python options, not a universal compatibility matrix."
     ],
     "support_status": "supported",
     "evidence_type": "official_install_image_listing",
@@ -53,10 +57,14 @@
       "https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html"
     ],
     "last_verified": "2026-12-12",
-    "explanation": "The cited AMD documentation publishes these PyTorch and ROCm image options. The support status applies to the documented distribution options, not to every GPU, host, or workload.",
+    "explanation": "Here, supported means AMD documents the listed PyTorch/ROCm installation options; it does not mean every GPU family/model, operating system, or workload is compatible. GPU family, OS/Python option, PyTorch version, ROCm version, and installation method remain distinct evidence dimensions.",
     "limitations": [
       "The exact supported GPU and operating-system combinations must be checked against AMD's compatibility matrix.",
-      "A driver version floor and workload-specific support are not specified here."
+      "The documented installation methods do not establish that each OS, GPU, and version combination works with every method.",
+      "Workload-specific support is not specified here."
+    ],
+    "installation_methods": [
+      "AMD lists Docker image and pip installation options; this record does not infer identical GPU, OS, or version coverage across the methods."
     ],
     "unknown_fields": []
   },
@@ -67,13 +75,13 @@
     "version_constraints": [
       "Intel's versioned prerequisites are specific to PyTorch 2.16 and must not be extrapolated to other releases."
     ],
-    "runtime_requirements": "The PyTorch XPU documentation says official wheel dependencies supply runtime libraries. Intel lists Linux components for PyTorch 2.16: Level Zero 1.32.0, libigc2 2.41.16, and intel-ocloc 26.35.39758.21.",
-    "driver_requirements": "For PyTorch 2.16, Intel lists Windows driver 32.0.101.9175 WHQL or newer; for WSL2 the Windows host driver is used, with no Linux kernel GPU driver in the guest.",
+    "runtime_requirements": "PyTorch states that runtime libraries for official XPU wheels come with the wheel dependencies; see the separate platform-specific evidence fields for release-validated components and guest runtime packages.",
+    "driver_requirements": "Intel documents platform-specific validation facts for PyTorch 2.16; see the separate Linux component and Windows host driver fields.",
     "hardware_constraints": [
-      "Intel lists Arc B-Series as verified for the cited WSL2 prerequisites; this record does not claim coverage for other specific models."
+      "Intel's PyTorch 2.16 prerequisites list Arc A-Series, Arc B-Series, and specified Core Ultra client GPU families as verified for WSL2; coverage is limited to the source's release-specific list."
     ],
     "os_constraints": [
-      "Windows host and WSL2 with Ubuntu 24.04 or Ubuntu 26.04 are the release-specific environments recorded here."
+      "The recorded PyTorch 2.16 environments are Windows 11 and WSL2 guests running Ubuntu 24.04 or Ubuntu 26.04."
     ],
     "support_status": "supported",
     "evidence_type": "official_versioned_prerequisites",
@@ -82,10 +90,24 @@
       "https://www.intel.com/content/www/us/en/developer/articles/tool/pytorch-prerequisites-for-intel-gpu/2-16.html"
     ],
     "last_verified": "2026-12-12",
-    "explanation": "This record captures Intel's PyTorch 2.16 validation prerequisites for the documented Windows and WSL2 entries, along with PyTorch's statement that official XPU wheel dependencies provide runtime libraries.",
+    "explanation": "This record separates official-wheel runtime-library delivery, Intel's PyTorch 2.16 validated Linux components, Windows host driver validation, and WSL2 guest user-mode runtime requirements. These source-backed facts are release- and platform-specific, not GPU execution validation by this project.",
     "limitations": [
-      "The stated driver and component versions are release-specific validation facts, not requirements for every PyTorch release.",
+      "Linux component and Windows driver versions are PyTorch 2.16 validation facts, not requirements for every PyTorch release.",
       "No claim is made about operator, workload, or unlisted hardware-model coverage."
+    ],
+    "wheel_runtime_dependencies": [
+      "For official PyTorch XPU wheels, PyTorch says runtime libraries come with the wheel dependencies; exact dependency versions are not enumerated here."
+    ],
+    "linux_validated_components": [
+      "For PyTorch 2.16, Intel validates Linux Level Zero 1.32.0 or newer.",
+      "For PyTorch 2.16, Intel validates Linux libigc2 2.41.16 or newer.",
+      "For PyTorch 2.16, Intel validates Linux intel-ocloc 26.35.39758.21 or newer."
+    ],
+    "windows_host_driver_requirements": [
+      "For PyTorch 2.16, Intel validates Windows graphics driver 32.0.101.9175 WHQL Certified or newer."
+    ],
+    "wsl2_guest_runtime_requirements": [
+      "For PyTorch 2.16 WSL2, install the Intel user-mode compute runtime packages libze1, libze-intel-gpu1, intel-opencl-icd, clinfo, libze-dev, and intel-ocloc in the guest; no Linux kernel-mode GPU driver is installed in the WSL2 guest. Intel states the guest runtime packages follow the validated Linux versions."
     ],
     "unknown_fields": []
   },
