@@ -114,6 +114,76 @@ parse_analysis_request() ──► ParseResult
         └─ otherwise ──► core analysis ──► AnalysisResult ──► to_json()
 ```
 
+## Testing
+
+Run every command from the repository root. First create the virtual
+environment and install the package once, as described in the "One-time
+setup" section of `src/accelguard/parsers/README.md`:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+```
+
+On macOS / Linux, use `.venv/bin/python` instead of
+`.\.venv\Scripts\python.exe`.
+
+### Automated tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/unit/test_reporting.py -v
+```
+
+`tests/unit/test_reporting.py` checks:
+
+- The example result produces exactly the agreed schema 1.0 output.
+- Internal fields (`analysis_id`, `target_id`, `analysis_metadata`,
+  `validation_status`) stay out of the envelope.
+- Findings are serialized in full and can be loaded back into a `Finding`.
+- `indent=None` gives compact output.
+- The error envelope, with and without a failed `ParseResult`, including
+  unsupported entries and no duplicated messages.
+
+Run `.\.venv\Scripts\python.exe -m pytest` for the whole suite.
+
+### Manual checks
+
+**1. Reproduce the example output.**
+
+```powershell
+@'
+from accelguard.models import AnalysisResult, RiskLevel, Verdict
+from accelguard.reporting import to_json
+print(to_json(AnalysisResult(analysis_id="analysis-001", target_id="gpu-001",
+                             verdict=Verdict.NEEDS_VALIDATION, risk_level=RiskLevel.MEDIUM)))
+'@ | .\.venv\Scripts\python.exe -
+```
+
+Expected: exactly the success JSON at the top of this file. Try other
+`Verdict` and `RiskLevel` values to see them change in the output.
+
+**2. Produce an error report.**
+
+```powershell
+@'
+from accelguard.parsers import parse_manifest_text
+from accelguard.reporting import error_to_json
+failed = parse_manifest_text("???", "requirements.txt", project_name="Broken")
+print(failed.status)
+print(error_to_json(["Manifest could not be parsed."], parse_result=failed))
+'@ | .\.venv\Scripts\python.exe -
+```
+
+Expected: `failed`, then the error JSON shown above, with `???` listed as an
+unsupported entry on line 1.
+
+**3. Run the full flow.** The "Usage" example above parses the example request
+and prints its report. Paste it into a file or a `@' ... '@` block and run it
+the same way.
+
+On macOS / Linux, replace each `@' ... '@ | .\.venv\Scripts\python.exe -`
+block with `.venv/bin/python - <<'EOF' ... EOF`.
+
 ## Not covered yet
 
 - A combined report for several targets: there is one envelope per

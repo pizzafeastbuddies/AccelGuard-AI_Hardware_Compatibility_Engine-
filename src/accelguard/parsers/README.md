@@ -223,6 +223,116 @@ print(request.parse_result.project_profile.dependencies[0].additional_metadata)
 # {'line_number': 1, 'pinned_version': '2.5.0+rocm6.2', 'base_version': '2.5.0', 'local_version': 'rocm6.2'}
 ```
 
+## Testing
+
+Run every command from the repository root.
+
+### One-time setup
+
+Windows (PowerShell):
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+```
+
+macOS / Linux:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -e ".[dev]"
+```
+
+On macOS / Linux, use `.venv/bin/python` wherever the commands below say
+`.\.venv\Scripts\python.exe`. Python 3.11 or later is required.
+
+### Automated tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/unit/test_parsers.py -v
+```
+
+To run the whole suite, including the model and reporting tests:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+```
+
+`tests/unit/test_parsers.py` covers:
+
+| Area | What is checked |
+|---|---|
+| Normalizer | PEP 503 and conda names, canonical specifiers, pinned / base / local version extraction, conda → PEP 440, idempotence |
+| requirements.txt | Comments, continuations, `--hash`, markers, extras, `name @ url`, index options, wheel / egg references, unsupported lines with reasons, `-r` includes (inside the project only, cycle-safe), UTF-16 files, missing files |
+| environment.yml | Conda match specs, channels, builds, `pip:` section, line numbers, `python_requirement`, malformed YAML |
+| Project | Manifest detection, `scan_project`, the full `sample_project` fixture, success / partial / failed status rules |
+| Request | The example request (as dict, JSON string and bytes), `environment_text`, and each malformed-request error |
+
+The tests use the fixture project in `tests/fixtures/sample_project/`, which
+is described in `tests/fixtures/README.md`. Edge cases that need files on
+disk create them in pytest's temporary folder.
+
+### Manual checks
+
+**1. Parse the sample project.**
+
+```powershell
+@'
+from accelguard.parsers import parse_project
+r = parse_project("tests/fixtures/sample_project")
+p = r.project_profile
+print(r.status, "parsed:", r.parsed_count, "unsupported:", r.unsupported_count)
+print("manifests:", p.source_manifests, "python:", p.python_requirement)
+for d in p.dependencies:
+    print(" ", d.package_manager.value, d.normalized_name, d.version_specifier, d.source_file)
+for u in r.unsupported_entries:
+    print("  UNSUPPORTED", u.source_file, "line", u.line_number, repr(u.raw_manifest_entry), "->", u.reason)
+print("warnings:", r.warnings)
+'@ | .\.venv\Scripts\python.exe -
+```
+
+Expected:
+- Status `partial`, 10 dependencies, and 2 unsupported entries (`-e .` and
+  `scipy[version='>=1.0']`).
+- Python requirement `==3.11.*`.
+- One warning that `numpy` has different constraints in conda and pip.
+- `torch` has `local_version: rocm6.2` in its `additional_metadata`. Add
+  `d.additional_metadata` to the print line to see it.
+
+**2. Parse your own project.** Replace the path in step 1 with your project
+folder, for example
+`parse_project(r"C:\path\to\your_project")`. Only `requirements*.txt`,
+`requirements/*.txt` and `environment.yml` / `environment.yaml` in that
+folder are read.
+
+**3. Parse the example API request.**
+
+```powershell
+@'
+from accelguard.parsers import parse_analysis_request
+req = parse_analysis_request({
+    "schema_version": "1.0",
+    "project": {"project_id": "project-001", "project_name": "My PyTorch Project",
+                "manifest_type": "requirements.txt", "requirements_text": "torch==2.5.0"},
+    "hardware": {"target_id": "gpu-001", "name": "NVIDIA GPU",
+                 "vendor": "NVIDIA", "compute_backend": "CUDA"},
+})
+print(req.parse_result.status)
+print(req.parse_result.project_profile.dependencies[0].model_dump(mode="json"))
+print(req.hardware.model_dump(mode="json", exclude_defaults=True))
+'@ | .\.venv\Scripts\python.exe -
+```
+
+Expected: status `success`, one `torch` dependency with
+`pinned_version: 2.5.0`, and the `gpu-001` NVIDIA / CUDA target.
+
+**4. Try a bad request.** Change `"schema_version"` to `"2.0"` or remove
+`"requirements_text"` in step 3. The call should raise
+`AnalysisRequestError` with a message naming the problem.
+
+On macOS / Linux, replace each `@' ... '@ | .\.venv\Scripts\python.exe -`
+block with `.venv/bin/python - <<'EOF' ... EOF`.
+
 ## Known limitations
 
 - `pyproject.toml`, `setup.py`, `setup.cfg` and `Pipfile` are not parsed.
