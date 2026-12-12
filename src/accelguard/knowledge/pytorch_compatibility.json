@@ -1,0 +1,119 @@
+[
+  {
+    "id": "pytorch-cuda-2141-wheel-options",
+    "framework": "PyTorch",
+    "backend": "CUDA",
+    "version_constraints": [
+      "The official PyTorch previous-versions page lists PyTorch 2.14.1 install commands for CUDA wheel indexes cu126, cu130, and cu132."
+    ],
+    "runtime_requirements": null,
+    "driver_requirements": null,
+    "hardware_constraints": [
+      "The install commands do not establish support for a particular GPU model or architecture."
+    ],
+    "os_constraints": [
+      "This record does not encode the complete operating-system and Python matrix for each install command."
+    ],
+    "support_status": "unknown",
+    "evidence_type": "official_install_options",
+    "source_urls": [
+      "https://pytorch.org/get-started/previous-versions/",
+      "https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html"
+    ],
+    "last_verified": "2026-12-12",
+    "explanation": "The PyTorch page establishes that these CUDA wheel distributions are published, not that a specific wheel, driver, GPU, operating system, or workload combination will work. NVIDIA documents minor-version compatibility driver floors of >=450 for CUDA 11.x, >=525 for CUDA 12.x, and >=580 for CUDA 13.x, subject to feature, PTX, and architecture caveats.",
+    "limitations": [
+      "Exact PyTorch wheel, driver, GPU, and workload compatibility is unknown.",
+      "NVIDIA CUDA minor-version driver floors alone do not validate a PyTorch build or GPU model."
+    ],
+    "unknown_fields": [
+      "runtime_requirements",
+      "driver_requirements"
+    ]
+  },
+  {
+    "id": "pytorch-rocm-1020-install-images",
+    "framework": "PyTorch",
+    "backend": "ROCm",
+    "version_constraints": [
+      "The official AMD install page lists ROCm 10.2.0 PyTorch 2.15.0 images."
+    ],
+    "runtime_requirements": "The listed image uses ROCm 10.2.0; additional host runtime requirements are not established by this record.",
+    "driver_requirements": "The cited install page does not specify a driver version floor.",
+    "hardware_constraints": [
+      "AMD conditions support on supported AMD GPUs and platforms; this record does not assert GPU-specific coverage or a Cartesian product of listed hardware and operating systems."
+    ],
+    "os_constraints": [
+      "The page lists Ubuntu 26.04 with Python 3.14 and Ubuntu 24.04 with Python 3.12 image options."
+    ],
+    "support_status": "supported",
+    "evidence_type": "official_install_image_listing",
+    "source_urls": [
+      "https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html",
+      "https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html"
+    ],
+    "last_verified": "2026-12-12",
+    "explanation": "The cited AMD documentation publishes these PyTorch and ROCm image options. The support status applies to the documented distribution options, not to every GPU, host, or workload.",
+    "limitations": [
+      "The exact supported GPU and operating-system combinations must be checked against AMD's compatibility matrix.",
+      "A driver version floor and workload-specific support are not specified here."
+    ],
+    "unknown_fields": []
+  },
+  {
+    "id": "pytorch-xpu-216-prerequisites",
+    "framework": "PyTorch",
+    "backend": "XPU",
+    "version_constraints": [
+      "Intel's versioned prerequisites are specific to PyTorch 2.16 and must not be extrapolated to other releases."
+    ],
+    "runtime_requirements": "The PyTorch XPU documentation says official wheel dependencies supply runtime libraries. Intel lists Linux components for PyTorch 2.16: Level Zero 1.32.0, libigc2 2.41.16, and intel-ocloc 26.35.39758.21.",
+    "driver_requirements": "For PyTorch 2.16, Intel lists Windows driver 32.0.101.9175 WHQL or newer; for WSL2 the Windows host driver is used, with no Linux kernel GPU driver in the guest.",
+    "hardware_constraints": [
+      "Intel lists Arc B-Series as verified for the cited WSL2 prerequisites; this record does not claim coverage for other specific models."
+    ],
+    "os_constraints": [
+      "Windows host and WSL2 with Ubuntu 24.04 or Ubuntu 26.04 are the release-specific environments recorded here."
+    ],
+    "support_status": "supported",
+    "evidence_type": "official_versioned_prerequisites",
+    "source_urls": [
+      "https://docs.pytorch.org/docs/main/notes/get_start_xpu.html",
+      "https://www.intel.com/content/www/us/en/developer/articles/tool/pytorch-prerequisites-for-intel-gpu/2-16.html"
+    ],
+    "last_verified": "2026-12-12",
+    "explanation": "This record captures Intel's PyTorch 2.16 validation prerequisites for the documented Windows and WSL2 entries, along with PyTorch's statement that official XPU wheel dependencies provide runtime libraries.",
+    "limitations": [
+      "The stated driver and component versions are release-specific validation facts, not requirements for every PyTorch release.",
+      "No claim is made about operator, workload, or unlisted hardware-model coverage."
+    ],
+    "unknown_fields": []
+  },
+  {
+    "id": "pytorch-cpu-2141-wheel-option",
+    "framework": "PyTorch",
+    "backend": "CPU",
+    "version_constraints": [
+      "The official PyTorch previous-versions page lists a CPU-only wheel install option for PyTorch 2.14.1."
+    ],
+    "runtime_requirements": "The cited page establishes a CPU-only wheel option but this record does not encode all Python or platform prerequisites.",
+    "driver_requirements": "Driver requirements for a particular CPU host are not established by the cited distribution listing.",
+    "hardware_constraints": [
+      "This record establishes CPU-only wheel availability, not CPU model or instruction-set coverage."
+    ],
+    "os_constraints": [
+      "The complete operating-system and Python combinations for the CPU install option are not encoded in this record."
+    ],
+    "support_status": "supported",
+    "evidence_type": "official_install_option",
+    "source_urls": [
+      "https://pytorch.org/get-started/previous-versions/"
+    ],
+    "last_verified": "2026-12-12",
+    "explanation": "The official page publishes a CPU-only PyTorch 2.14.1 install option. This is a distribution fact and does not establish support for every CPU or workload.",
+    "limitations": [
+      "CPU model, instruction-set, platform, and workload support are not determined by wheel availability."
+    ],
+    "unknown_fields": []
+  }
+]
