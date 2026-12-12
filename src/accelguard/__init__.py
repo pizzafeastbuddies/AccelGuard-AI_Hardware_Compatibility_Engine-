@@ -2,4 +2,21 @@
 
 __version__ = "0.1.0"
 
-__all__ = ["__version__"]
+from accelguard.models import (
+    AnalysisResult,
+    Dependency,
+    Finding,
+    HardwareProfile,
+    ParseResult,
+    ProjectProfile,
+)
+
+__all__ = [
+    "AnalysisResult",
+    "Dependency",
+    "Finding",
+    "HardwareProfile",
+    "ParseResult",
+    "ProjectProfile",
+    "__version__",
+]

@@ -165,7 +165,7 @@ The existing TypeScript prototype keeps its analysis rules independent of React 
 
 ## Python engine foundation
 
-The planned Python engine is intended to become AccelGuard's single source of analysis truth. This repository now includes its `src/accelguard` package boundaries, typed Pydantic model foundations, public library and CLI entry points, packaging configuration, documentation, and import smoke tests. Analysis behavior is deliberately **not implemented yet**: parsers, dependency resolution, hardware detection, compatibility rules, risk scoring, multi-target analysis, and report generation remain future work.
+The planned Python engine is intended to become AccelGuard's single source of analysis truth. This repository now includes its `src/accelguard` package boundaries, typed Pydantic contracts (`ProjectProfile`, `Dependency`, `HardwareProfile`, `Finding`, `ParseResult`, and `AnalysisResult`), public library and CLI entry points, packaging configuration, documentation, and import smoke tests. Analysis behavior is deliberately **not implemented yet**: parsers, dependency resolution, hardware detection, compatibility rules, risk scoring, multi-target analysis, and report generation remain future work.
 
 The current React/TypeScript/Express application remains intact and continues to be a prototype with its existing TypeScript rule engine. The Python package is not yet integrated with the frontend or Express API. A future FastAPI service may wrap the Python library; FastAPI is not part of this foundation.
 

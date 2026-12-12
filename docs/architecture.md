@@ -19,8 +19,10 @@ wrap its Python library interface without duplicating analysis logic.
    manifests: `requirements.txt` or `environment.yml`.
 2. The parser layer turns manifest declarations into normalized dependency
    records. It does not install packages or solve an environment.
-3. The models layer represents project inputs, dependencies, requested
-   hardware targets, findings, and results.
+3. The Pydantic model layer represents `ProjectProfile` and normalized
+   `Dependency` records, requested `HardwareProfile` targets, evidence-bearing
+   `Finding` objects, and parse/analysis results. `ParseResult` distinguishes
+   successful, partial, and failed parsing; `AnalysisResult` is per target.
 4. Hardware presets and user-provided overrides describe requested targets;
    they are not discovered from the machine.
 5. The core analyzer will evaluate deterministic built-in rules, retain
@@ -29,8 +31,9 @@ wrap its Python library interface without duplicating analysis logic.
 6. The reporting layer will expose structured JSON output to CLI and library
    callers.
 
-Only the package skeleton and data contracts exist today; no step in this
-analysis flow is implemented.
+The data contracts and public interfaces exist today. Parsing, target
+management, compatibility evaluation, risk calculation, comparison, and
+report generation remain unimplemented.
 
 ## Module responsibilities
 

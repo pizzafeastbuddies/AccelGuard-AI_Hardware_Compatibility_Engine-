@@ -4,26 +4,37 @@ from importlib import import_module
 
 from pydantic import BaseModel
 
-from accelguard import __version__
-from accelguard.api import analyze_project
-from accelguard.cli import app
-from accelguard.models import (
+from accelguard import (
     AnalysisResult,
     Dependency,
     Finding,
-    HardwareTarget,
-    Project,
+    HardwareProfile,
+    ParseResult,
+    ProjectProfile,
+    __version__,
 )
+from accelguard.api import analyze_project
+from accelguard.cli import app
+from accelguard.models import HardwareTarget, Project
 
 
 def test_package_version_and_public_interfaces_are_available() -> None:
     assert __version__ == "0.1.0"
     assert callable(analyze_project)
     assert app.info.name == "accelguard"
+    assert Project is ProjectProfile
+    assert HardwareTarget is HardwareProfile
 
 
 def test_public_models_are_pydantic_data_contracts() -> None:
-    for model in (AnalysisResult, Dependency, Finding, HardwareTarget, Project):
+    for model in (
+        AnalysisResult,
+        Dependency,
+        Finding,
+        HardwareProfile,
+        ParseResult,
+        ProjectProfile,
+    ):
         assert issubclass(model, BaseModel)
 
 

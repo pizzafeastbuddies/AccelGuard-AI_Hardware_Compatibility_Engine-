@@ -1,13 +1,11 @@
 """Deterministic compatibility rule evaluation boundary."""
 
-from accelguard.models.finding import Finding
-from accelguard.models.hardware import HardwareTarget
-from accelguard.models.project import Project
+from accelguard.models import Finding, HardwareProfile, ProjectProfile
 
 
 def evaluate_rules(
-    project: Project,
-    target: HardwareTarget,
+    project: ProjectProfile,
+    target: HardwareProfile,
 ) -> list[Finding]:
     """Evaluate built-in compatibility rules (not implemented yet)."""
     raise NotImplementedError("Compatibility rules are planned.")
