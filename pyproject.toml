@@ -27,9 +27,6 @@ package-dir = {"" = "src"}
 [tool.setuptools.packages.find]
 where = ["src"]
 
-[tool.setuptools.package-data]
-"accelguard.knowledge" = ["pytorch_compatibility.json"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
