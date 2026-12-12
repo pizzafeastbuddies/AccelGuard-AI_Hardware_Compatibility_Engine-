@@ -5,3 +5,12 @@ data/
 .env.local
 *.log
 .DS_Store
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+build/

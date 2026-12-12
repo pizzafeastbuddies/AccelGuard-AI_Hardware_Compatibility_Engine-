@@ -159,7 +159,24 @@ src/                    # React + Vite + Tailwind UI
   lib/                  # API client, local storage, stats, export helpers
 ```
 
-The analysis rules are independent of React and Express. The same rule engine is used by the seed script, the API, and therefore every report.
+The existing TypeScript prototype keeps its analysis rules independent of React and Express. The same TypeScript rules are used by the seed script, API, and reports. The Python engine foundation below is a separate scaffold and is not yet connected to that application.
+
+---
+
+## Python engine foundation
+
+The planned Python engine is intended to become AccelGuard's single source of analysis truth. This repository now includes its `src/accelguard` package boundaries, typed Pydantic contracts (`ProjectProfile`, `Dependency`, `HardwareProfile`, `Finding`, `ParseResult`, and `AnalysisResult`), public library and CLI entry points, packaging configuration, documentation, and import smoke tests. Analysis behavior is deliberately **not implemented yet**: parsers, dependency resolution, hardware detection, compatibility rules, risk scoring, multi-target analysis, and report generation remain future work.
+
+The current React/TypeScript/Express application remains intact and continues to be a prototype with its existing TypeScript rule engine. The Python package is not yet integrated with the frontend or Express API. A future FastAPI service may wrap the Python library; FastAPI is not part of this foundation.
+
+Python **3.11+** is required. To install the Python package for development and run its foundation checks:
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest
+```
+
+The Python CLI and library interfaces are scaffolding only; they do not analyze projects or execute project code.
 
 ---
 
