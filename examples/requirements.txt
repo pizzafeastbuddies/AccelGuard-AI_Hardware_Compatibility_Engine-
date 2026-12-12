@@ -1,0 +1,3 @@
+# Illustrative manifest only; no engine analysis is performed yet.
+numpy>=1.26
+packaging>=24.0
