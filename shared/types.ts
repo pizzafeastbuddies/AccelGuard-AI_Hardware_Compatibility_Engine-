@@ -254,4 +254,5 @@ export interface HealthInfo {
   llmConfigured: boolean;
   llmModel?: string;
   storage: 'json-file';
+  pythonMode?: 'mock' | 'real';
 }

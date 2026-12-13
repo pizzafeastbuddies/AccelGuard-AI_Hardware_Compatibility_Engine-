@@ -50,7 +50,7 @@ import {
   Toggle,
 } from '../components/ui';
 import { Badge, PresetBadge, VendorBadge } from '../components/badges';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, type PythonAnalysisResponse, type PythonAnalyzeRequest } from '../lib/api';
 import { consumeAnalysisDraft, getCurrentEnvironment, getDefaultEnvironment } from '../lib/storage';
 import { classNames } from '../lib/utils';
 
@@ -75,6 +75,19 @@ const humanizeFilename = (name: string): string =>
     .trim()
     .replace(/\b\w/g, (char) => char.toUpperCase()) || 'Untitled project';
 
+const normalizeOperatingSystem = (value?: string): 'linux' | 'windows' | 'macos' | null => {
+  const normalized = value?.trim().toLowerCase() ?? '';
+  if (normalized.includes('windows')) return 'windows';
+  if (normalized.includes('mac') || normalized.includes('darwin')) return 'macos';
+  if (normalized.includes('linux') || normalized.includes('ubuntu') || normalized.includes('debian')) return 'linux';
+  return null;
+};
+
+const createTransportId = (prefix: 'project' | 'target'): string => {
+  const randomId = globalThis.crypto?.randomUUID?.();
+  return randomId ? `${prefix}-${randomId}` : `${prefix}-${Date.now()}`;
+};
+
 export function NewAnalysis() {
   const navigate = useNavigate();
   const { push } = useToast();
@@ -86,6 +99,7 @@ export function NewAnalysis() {
   const [source, setSource] = useState<InputSource>('manual');
   const [sourceTab, setSourceTab] = useState<SourceTab>('github');
   const [dependencies, setDependencies] = useState<Dependency[]>([]);
+  const [manifestText, setManifestText] = useState('');
   const [config, setConfig] = useState<ProjectConfig>({});
   const [inspection, setInspection] = useState<InspectionInfo | null>(null);
   const [repoMeta, setRepoMeta] = useState<RepoMeta | null>(null);
@@ -110,6 +124,8 @@ export function NewAnalysis() {
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [pythonResult, setPythonResult] = useState<PythonAnalysisResponse | null>(null);
+  const [pythonSubmitting, setPythonSubmitting] = useState(false);
 
   useEffect(() => {
     const draft = consumeAnalysisDraft();
@@ -146,7 +162,9 @@ export function NewAnalysis() {
 
   const applyManifestText = (text: string, kind: ManifestKind, fileName: string, method: 'manual' | 'file-upload') => {
     const parsed = parseManifest(text, kind, fileName);
+    setManifestText(text);
     setDependencies(parsed);
+
     setConfig({});
     setSource(kind === 'pyproject' ? 'pyproject' : 'requirements');
     setInspection({
@@ -193,6 +211,7 @@ export function NewAnalysis() {
       setName(result.project.name);
       setDescription(result.project.description ?? '');
       setDependencies(result.project.dependencies);
+      setManifestText(result.project.dependencies.map((dep) => dep.raw || `${dep.name}${dep.spec}`).join('\n'));
       setConfig(result.project.config);
       setSource('github');
       setRepoUrl(result.repo.htmlUrl);
@@ -295,6 +314,7 @@ export function NewAnalysis() {
     setSourceTab('paste');
     setPasteFormat('requirements');
     setPasteText(project.dependencies.map((dep) => `${dep.name}${dep.spec}`).join('\n'));
+    setManifestText(project.dependencies.map((dep) => `${dep.name}${dep.spec}`).join('\n'));
     setInspection({
       method: 'file-upload',
       inspectedAt: new Date().toISOString(),
@@ -350,6 +370,87 @@ export function NewAnalysis() {
       push({ title: 'Analysis failed', message, tone: 'error' });
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handlePythonSubmit = async () => {
+    setSubmitted(true);
+    setSubmitError(null);
+    setPythonResult(null);
+    if (!name.trim() || !target.name.trim()) {
+      setSubmitError('Complete the required project and environment fields.');
+      return;
+    }
+
+    const pastedManifest = sourceTab === 'paste' ? pasteText.trim() : '';
+    const fileName = inspection?.files?.[0] ?? '';
+    const rawManifestText = pastedManifest ||
+      manifestText ||
+      dependencies.map((dep) => dep.raw || `${dep.name}${dep.spec}`).join('\n');
+    if (!rawManifestText.trim()) {
+      setSubmitError('Add dependencies or provide manifest text before running the Python preview.');
+      return;
+    }
+
+    const detectedKind = detectManifestKind(rawManifestText, fileName);
+    let manifestType: PythonAnalyzeRequest['project']['manifest_type'];
+    if (source === 'pyproject' || detectedKind === 'pyproject') {
+      manifestType = 'pyproject.toml';
+    } else if (detectedKind === 'environment') {
+      manifestType = 'environment.yml';
+    } else {
+      manifestType = 'requirements.txt';
+    }
+
+    let computeBackend: string | null = null;
+    if (target.cudaVersion?.trim()) {
+      computeBackend = 'CUDA';
+    } else if (target.rocmVersion?.trim()) {
+      computeBackend = 'ROCm';
+    } else if (target.xpuVersion?.trim() || target.oneApiVersion?.trim()) {
+      computeBackend = 'XPU';
+    }
+
+    const request: PythonAnalyzeRequest = {
+      schema_version: '1.0',
+      project: {
+        project_id: createTransportId('project'),
+        project_name: name.trim(),
+        manifest_type: manifestType,
+        requirements_text: rawManifestText,
+      },
+      hardware: {
+        target_id: target.id?.trim() || createTransportId('target'),
+        name: target.name.trim(),
+        vendor: target.vendor,
+        compute_backend: computeBackend,
+        operating_system: normalizeOperatingSystem(target.os),
+        os_version: null,
+        device_name: target.gpuModel?.trim() || null,
+        driver_version: target.driverVersion?.trim() || null,
+        python_version: target.pythonVersion?.trim() || null,
+        framework_versions: target.torchVersion?.trim()
+          ? { pytorch: target.torchVersion.trim() }
+          : {},
+        preset_id: target.presetId?.trim() || null,
+      },
+    };
+
+    setPythonSubmitting(true);
+    try {
+      const response = await api.analyzeWithPython(request);
+      setPythonResult(response);
+      push({
+        title: response.mode === 'mock' ? 'Python preview complete (mock)' : 'Python analysis complete',
+        message: `${response.result.verdict} · ${response.result.risk_level} risk`,
+        tone: response.mode === 'mock' ? 'warning' : 'success',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Python analysis failed.';
+      setSubmitError(message);
+      push({ title: 'Python analysis failed', message, tone: 'error' });
+    } finally {
+      setPythonSubmitting(false);
     }
   };
 
@@ -801,6 +902,38 @@ export function NewAnalysis() {
               >
                 Run compatibility analysis
               </Button>
+              <Button
+                variant="secondary"
+                size="lg"
+                loading={pythonSubmitting}
+                icon={<FlaskConical className="h-4 w-4" />}
+                className="mt-2 w-full"
+                onClick={() => void handlePythonSubmit()}
+              >
+                Run Python engine preview
+              </Button>
+              {pythonResult ? (
+                <div className="mt-3 rounded-lg border border-line/70 bg-base-950/30 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-ink-100">
+                      {pythonResult.mode === 'mock' ? 'Python preview (mock mode)' : 'Python analysis'}
+                    </p>
+                    <Badge tone={pythonResult.mode === 'mock' ? 'border-amber-500/25 bg-amber-500/10 text-amber-300' : undefined}>
+                      {pythonResult.result.risk_level} risk
+                    </Badge>
+                  </div>
+                  <p className="mt-1.5 font-mono text-2xs text-accent-blue">
+                    {pythonResult.result.verdict}
+                  </p>
+                  {pythonResult.result.recommendations.length > 0 ? (
+                    <ul className="mt-2 space-y-1 text-2xs leading-relaxed text-ink-400">
+                      {pythonResult.result.recommendations.map((recommendation, index) => (
+                        <li key={`${index}-${recommendation}`}>• {recommendation}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
               <p className="text-2xs leading-relaxed text-ink-500">
                 The rule engine analyzes declared dependencies and target fields. No code is executed, and no mitigation is applied automatically.
               </p>
