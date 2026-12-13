@@ -27,21 +27,30 @@ class CompatibilityRecord(BaseModel):
         min_length=1,
         description="Free-text evidence notes, not executable compatibility rules.",
     )
+    python_constraints: list[str] = Field(default_factory=list)
+    wheel_tags: list[str] = Field(default_factory=list)
+    validated_releases: list[str] = Field(default_factory=list)
+    distribution_channels: list[str] = Field(default_factory=list)
     runtime_requirements: str | None
     driver_requirements: str | None
     hardware_constraints: list[str] = Field(min_length=1)
+    architecture_support: list[str] = Field(default_factory=list)
     os_constraints: list[str] = Field(min_length=1)
     support_status: Literal["supported", "unsupported", "unknown"] = Field(
         description=(
-            "Evidence status; supported reflects documented options, not universal "
-            "hardware or workload compatibility."
+            "Whether sources document the option; supported does not imply "
+            "universal hardware or workload compatibility."
         )
     )
+    evidence_status: Literal[
+        "verified", "partially_verified", "unverified", "unknown"
+    ]
     evidence_type: str = Field(min_length=1)
     source_urls: list[str] = Field(min_length=1)
     last_verified: date
     explanation: str = Field(min_length=1)
     limitations: list[str] = Field(min_length=1)
+    source_scope: list[str] = Field(default_factory=list)
     general_compatibility_facts: list[str] = Field(default_factory=list)
     installation_methods: list[str] = Field(default_factory=list)
     wheel_runtime_dependencies: list[str] = Field(default_factory=list)

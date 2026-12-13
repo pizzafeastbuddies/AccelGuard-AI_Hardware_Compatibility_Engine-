@@ -67,15 +67,20 @@ multi-target request.
 ## Curated compatibility knowledge
 
 The bundled compatibility records preserve source-backed facts and their
-limitations. `version_constraints` contains free-text evidence notes; these
-strings are not parsed or machine-evaluated compatibility rules. Structured
-conditions and executable compatibility rules belong to a later analysis-engine
-milestone.
+limitations. `version_constraints` and `python_constraints` contain free-text
+evidence notes; these strings are not parsed or machine-evaluated compatibility
+rules. `wheel_tags`, `validated_releases`, and `distribution_channels` keep
+different kinds of version and delivery evidence separate. `evidence_status`
+describes how complete the cited evidence is, independently of
+`support_status`. Structured conditions and executable compatibility rules
+belong to a later analysis-engine milestone.
 
 A `supported` status reflects only the scope of the cited evidence, such as a
 documented installation option. It does not imply universal GPU, operating
 system, or workload compatibility. General compatibility facts, release- and
-platform-specific requirements, and unknown pairings remain distinct.
+platform-specific requirements, architecture build mechanisms, and unknown
+pairings remain distinct. `source_scope` records which documentation context a
+fact applies to; citations do not make a broader claim than the cited source.
 
 `Project` and `HardwareTarget` remain import aliases for `ProjectProfile` and
 `HardwareProfile`, respectively. They resolve to the same classes, not
