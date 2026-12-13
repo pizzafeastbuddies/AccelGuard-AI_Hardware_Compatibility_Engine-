@@ -120,6 +120,7 @@ Each recommendation is a proposal only. V1 does **not** rewrite source code, tra
 | `GET` | `/api/analyses/:id` | One analysis |
 | `GET` | `/api/analyses/:id/report.md` | Markdown report download |
 | `POST` | `/api/analyze` | Validate input, run rules, persist analysis |
+| `POST` | `/api/python/analyze` | Run the separate Python manifest-analysis workflow |
 | `DELETE` | `/api/analyses/:id` | Delete a report |
 | `POST` | `/api/analyses/:id/explain` | Optional LLM explanation |
 | `POST` | `/api/inspect/github` | Inspect public repository manifests |
@@ -171,14 +172,16 @@ The Python package validates the version 1.0 analysis request, statically parses
 Express adapter. Manifest include files are recorded as unsupported; no project
 code is executed and no dependencies are installed or fetched.
 
-The Python compatibility knowledge loader, rule evaluator, and risk assessment
-are not present yet. Consequently, the CLI returns `insufficient_information`
-with no compatibility findings. Risk assessment has not been performed:
+The package includes bundled, source-backed PyTorch compatibility records and
+a loader that validates them, but those records are not yet wired into Python
+analysis. Executable compatibility rule evaluation and risk assessment are
+also not implemented, so the real CLI returns `insufficient_information` with
+no compatibility findings. Risk assessment has not been performed:
 unassessed results use `risk_level: null`, and the UI displays "Not assessed".
 No medium-risk assessment is implied. The Express Python endpoint defaults to
-visible mock mode. To select the real CLI after installing the package, set
-`ACCELGUARD_PYTHON_MODE=real`; `ACCELGUARD_PYTHON_EXECUTABLE` may override the
-default `accelguard` executable.
+visible mock mode; set `ACCELGUARD_PYTHON_MODE=real` to invoke the installed
+CLI. `ACCELGUARD_PYTHON_EXECUTABLE` may override the default `accelguard`
+executable.
 
 Python **3.11+** is required. To install the Python package for development
 and run its tests:
