@@ -393,10 +393,80 @@ def test_detect_manifest_type(filename: str, expected: str | None) -> None:
     assert detect_manifest_type(filename) == expected
 
 
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "constraints.txt",
+        "constraint.txt",
+        "constraints-dev.txt",
+        "constraint_linux.txt",
+        "pinned.txt",
+        "requirements/constraints.txt",
+    ],
+)
+def test_constraint_filenames_are_not_detected_as_manifests(filename: str) -> None:
+    assert detect_manifest_type(filename) is None
+
+
 def test_scan_project_finds_manifests_without_recursing() -> None:
     found = [p.relative_to(SAMPLE_PROJECT).as_posix() for p in scan_project(SAMPLE_PROJECT)]
 
     assert found == ["environment.yml", "requirements.txt", "requirements/base.txt"]
+
+
+def test_scan_project_excludes_symlinks_outside_root(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("evil==1.0\n", encoding="utf-8")
+
+    link = root / "requirements.txt"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are not available in this test environment.")
+
+    assert scan_project(root) == []
+
+
+def test_parse_project_deduplicates_shared_includes(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "requirements").mkdir(parents=True)
+    (root / "requirements" / "base.txt").write_text(
+        "numpy==1.26\n???\n", encoding="utf-8"
+    )
+    (root / "requirements.txt").write_text(
+        "-r requirements/base.txt\n", encoding="utf-8"
+    )
+    (root / "requirements-dev.txt").write_text(
+        "-r requirements/base.txt\n", encoding="utf-8"
+    )
+
+    result = parse_project(root)
+
+    profile = result.project_profile
+    assert profile is not None
+    assert [d.normalized_name for d in profile.dependencies] == ["numpy"]
+    assert profile.dependencies[0].source_file == "requirements/base.txt"
+    assert len(result.unsupported_entries) == 1
+    assert result.unsupported_entries[0].source_file == "requirements/base.txt"
+
+
+def test_project_name_precedence(tmp_path: Path) -> None:
+    root = tmp_path / "folder-name"
+    root.mkdir()
+    (root / "environment.yml").write_text(
+        "name: environment-name\ndependencies:\n  - numpy\n",
+        encoding="utf-8",
+    )
+
+    environment_named = parse_project(root)
+    explicit_named = parse_project(root, project_name="explicit-name")
+
+    assert environment_named.project_profile is not None
+    assert environment_named.project_profile.project_name == "folder-name"
+    assert explicit_named.project_profile is not None
+    assert explicit_named.project_profile.project_name == "explicit-name"
 
 
 def test_parse_sample_project() -> None:
@@ -514,3 +584,40 @@ def test_malformed_requests_raise(mutate, message: str) -> None:
 def test_invalid_json_request_raises() -> None:
     with pytest.raises(AnalysisRequestError, match="not valid JSON"):
         parse_analysis_request("{not json")
+
+
+def test_invalid_utf8_request_bytes_raise_analysis_request_error() -> None:
+    with pytest.raises(AnalysisRequestError, match="not valid JSON"):
+        parse_analysis_request(b'{"schema_version":"1.0","bad":"\xff"}')
+
+
+@pytest.mark.parametrize(
+    "schema_value",
+    [[], {}, 1, True, None],
+)
+def test_non_string_schema_version_raises_analysis_request_error(schema_value) -> None:
+    payload = json.loads(json.dumps(EXAMPLE_REQUEST))
+    payload["schema_version"] = schema_value
+
+    with pytest.raises(AnalysisRequestError, match="schema_version"):
+        parse_analysis_request(payload)
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["project_id", "project_name", "manifest_type", "requirements_text"],
+)
+def test_non_string_project_fields_raise_analysis_request_error(field: str) -> None:
+    payload = json.loads(json.dumps(EXAMPLE_REQUEST))
+    payload["project"][field] = ["not", "a", "string"]
+
+    with pytest.raises(AnalysisRequestError):
+        parse_analysis_request(payload)
+
+
+def test_non_json_python_values_raise_analysis_request_error() -> None:
+    payload = json.loads(json.dumps(EXAMPLE_REQUEST))
+    payload["hardware"]["vendor"] = {"unexpected": {1, 2}}
+
+    with pytest.raises(AnalysisRequestError, match="JSON-compatible"):
+        parse_analysis_request(payload)

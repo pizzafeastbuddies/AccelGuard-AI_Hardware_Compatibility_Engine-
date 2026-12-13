@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from pathlib import Path, PurePath
 
-from accelguard.models import ParseResult, ParseStatus, ProjectProfile
+from accelguard.models import Dependency, ParseResult, ParseStatus, ProjectProfile
 from accelguard.parsers.base import ManifestParseOutput
 from accelguard.parsers.environment_yml import (
     parse_environment_yml_file,
@@ -28,6 +28,15 @@ _MANIFEST_TYPE_ALIASES = {
     "environment": ENVIRONMENT_YML,
 }
 _REQUIREMENTS_DIRECTORY = "requirements"
+_CONSTRAINT_NAME_PREFIXES = ("constraint-", "constraints-", "constraint_", "constraints_", "pinned-", "pinned_", "pins-", "pins_")
+_CONSTRAINT_NAMES = {
+    "constraint.txt",
+    "constraints.txt",
+    "constraints.in",
+    "constraint.in",
+    "pinned.txt",
+    "pins.txt",
+}
 
 
 def resolve_manifest_type(manifest_type: str) -> str:
@@ -47,6 +56,10 @@ def detect_manifest_type(path: Path | str) -> str | None:
     name = pure.name.lower()
     if name in ("environment.yml", "environment.yaml"):
         return ENVIRONMENT_YML
+    if name.endswith(".txt") and name in _CONSTRAINT_NAMES:
+        return None
+    if name.startswith(_CONSTRAINT_NAME_PREFIXES):
+        return None
     if name.endswith(".txt") and (
         name.startswith("requirements")
         or pure.parent.name.lower() == _REQUIREMENTS_DIRECTORY
@@ -66,14 +79,36 @@ def scan_project(root: Path) -> list[Path]:
     root = Path(root)
     if not root.is_dir():
         raise NotADirectoryError(f"Project root is not a directory: {root}")
+    try:
+        root = root.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise NotADirectoryError(f"Project root is not a directory: {root}") from exc
 
-    candidates = [entry for entry in root.iterdir() if entry.is_file()]
+    candidates: list[Path] = []
+    for entry in root.iterdir():
+        resolved = _resolve_contained_candidate(entry, root)
+        if resolved is not None and resolved.is_file():
+            candidates.append(resolved)
     requirements_dir = root / _REQUIREMENTS_DIRECTORY
-    if requirements_dir.is_dir():
-        candidates.extend(entry for entry in requirements_dir.iterdir() if entry.is_file())
+    requirements_dir_resolved = _resolve_contained_candidate(requirements_dir, root)
+    if requirements_dir_resolved is not None and requirements_dir_resolved.is_dir():
+        for entry in requirements_dir_resolved.iterdir():
+            resolved = _resolve_contained_candidate(entry, root)
+            if resolved is not None and resolved.is_file():
+                candidates.append(resolved)
 
     manifests = [path for path in candidates if detect_manifest_type(path) is not None]
     return sorted(manifests, key=lambda path: path.relative_to(root).as_posix().lower())
+
+
+def _resolve_contained_candidate(path: Path, root: Path) -> Path | None:
+    """Resolve a candidate and return it only when it remains under ``root``."""
+    try:
+        resolved = path.resolve(strict=False)
+        resolved.relative_to(root)
+        return resolved
+    except (OSError, RuntimeError, ValueError):
+        return None
 
 
 def _slugify(value: str) -> str:
@@ -89,8 +124,21 @@ def parse_manifest_file(
     """Parse one manifest on disk; ``source_file`` is relative to ``root``."""
     path = Path(path)
     root = Path(root) if root is not None else path.parent
+    root_resolved = root.resolve(strict=False)
     try:
-        source_file = path.resolve().relative_to(root.resolve()).as_posix()
+        path_resolved = path.resolve(strict=False)
+        path_resolved.relative_to(root_resolved)
+    except (OSError, RuntimeError, ValueError):
+        source_file = path.name
+        return ManifestParseOutput(
+            source_file=source_file,
+            errors=[f"{source_file}: manifest is outside the project directory."],
+            fatal=True,
+        )
+    path = path_resolved
+    root = root_resolved
+    try:
+        source_file = path.relative_to(root).as_posix()
     except ValueError:
         source_file = path.name
 
@@ -120,6 +168,45 @@ def _drop_included_manifests(
     return kept or outputs
 
 
+def _deduplicate_dependencies(
+    dependencies: Iterable[Dependency],
+) -> list[Dependency]:
+    """Deduplicate exact declarations while retaining one source record."""
+    deduplicated: list[Dependency] = []
+    seen: set[tuple[object, ...]] = set()
+    for dependency in dependencies:
+        key = (
+            dependency.package_manager,
+            dependency.normalized_name,
+            dependency.version_specifier,
+            dependency.source_file,
+            dependency.source_type,
+            dependency.environment_marker,
+            tuple(sorted(dependency.extras)),
+        )
+        if key not in seen:
+            seen.add(key)
+            deduplicated.append(dependency)
+    return deduplicated
+
+
+def _deduplicate_unsupported_entries(
+    entries: Iterable,
+) -> list:
+    deduplicated: list = []
+    seen: set[tuple[str, str, int | None]] = set()
+    for entry in entries:
+        key = (
+            entry.source_file,
+            entry.raw_manifest_entry,
+            entry.line_number,
+        )
+        if key not in seen:
+            seen.add(key)
+            deduplicated.append(entry)
+    return deduplicated
+
+
 def _conflicting_declaration_warnings(outputs: list[ManifestParseOutput]) -> list[str]:
     declarations: dict[str, set[str]] = defaultdict(set)
     for output in outputs:
@@ -146,6 +233,7 @@ def build_parse_result(
     *,
     project_id: str | None = None,
     project_name: str | None = None,
+    fallback_project_name: str | None = None,
 ) -> ParseResult:
     """Combine manifest outputs into a ``ParseResult`` with its ``ProjectProfile``.
 
@@ -154,8 +242,12 @@ def build_parse_result(
     and ``success`` otherwise. A failed result carries no profile.
     """
     outputs = _drop_included_manifests(list(outputs))
-    dependencies = [dep for output in outputs for dep in output.dependencies]
-    unsupported = [entry for output in outputs for entry in output.unsupported_entries]
+    dependencies = _deduplicate_dependencies(
+        dep for output in outputs for dep in output.dependencies
+    )
+    unsupported = _deduplicate_unsupported_entries(
+        entry for output in outputs for entry in output.unsupported_entries
+    )
     errors = [error for output in outputs for error in output.errors]
     warnings = [warning for output in outputs for warning in output.warnings]
     warnings.extend(_conflicting_declaration_warnings(outputs))
@@ -174,9 +266,12 @@ def build_parse_result(
 
     profile: ProjectProfile | None = None
     if status is not ParseStatus.FAILED:
-        name = project_name or next(
-            (o.environment_name for o in outputs if o.environment_name), None
-        ) or "Unnamed project"
+        name = (
+            project_name
+            or fallback_project_name
+            or next((o.environment_name for o in outputs if o.environment_name), None)
+            or "Unnamed project"
+        )
         source_manifests: list[str] = []
         for output in outputs:
             for manifest in (output.source_file, *output.included_files):
@@ -221,13 +316,33 @@ def parse_project(
         except NotADirectoryError as exc:
             return ParseResult(status=ParseStatus.FAILED, errors=[str(exc)])
     else:
-        manifest_paths = [root / path for path in manifests]
+        root_resolved = root.resolve(strict=False)
+        manifest_paths = []
+        for path in manifests:
+            candidate = Path(path)
+            if not candidate.is_absolute():
+                candidate = root_resolved / candidate
+            try:
+                resolved = candidate.resolve(strict=False)
+                resolved.relative_to(root_resolved)
+            except (OSError, RuntimeError, ValueError):
+                continue
+            manifest_paths.append(resolved)
 
     outputs = [parse_manifest_file(path, root=root) for path in manifest_paths]
+    if manifests is not None and not manifest_paths:
+        outputs = [
+            ManifestParseOutput(
+                source_file="",
+                errors=["No supported manifest under the project directory was found."],
+                fatal=True,
+            )
+        ]
     return build_parse_result(
         outputs,
         project_id=project_id,
-        project_name=project_name or root.resolve().name,
+        project_name=project_name,
+        fallback_project_name=root.resolve().name,
     )
 
 

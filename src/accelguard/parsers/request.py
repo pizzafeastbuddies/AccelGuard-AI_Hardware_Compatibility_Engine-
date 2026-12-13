@@ -23,6 +23,7 @@ For ``environment.yml`` the manifest content goes in ``environment_text``;
 """
 
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -65,6 +66,27 @@ def _require_string(container: Mapping[str, Any], key: str, where: str) -> str:
     return value.strip()
 
 
+def _validate_json_value(value: Any, where: str = "request") -> None:
+    """Reject Python-only values that cannot appear in a JSON request."""
+    if value is None or isinstance(value, (str, bool, int)):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise AnalysisRequestError(f"'{where}' contains a non-JSON number.")
+        return
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise AnalysisRequestError(f"'{where}' must use string keys.")
+            _validate_json_value(item, f"{where}.{key}")
+        return
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            _validate_json_value(item, f"{where}[{index}]")
+        return
+    raise AnalysisRequestError(f"'{where}' contains a value that is not JSON-compatible.")
+
+
 def parse_analysis_request(payload: Mapping[str, Any] | str | bytes) -> AnalysisRequest:
     """Validate a request payload and parse its inline manifest.
 
@@ -75,13 +97,14 @@ def parse_analysis_request(payload: Mapping[str, Any] | str | bytes) -> Analysis
     if isinstance(payload, (str, bytes)):
         try:
             payload = json.loads(payload)
-        except json.JSONDecodeError as exc:
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise AnalysisRequestError(f"Request is not valid JSON: {exc}") from exc
     if not isinstance(payload, Mapping):
         raise AnalysisRequestError("Request must be a JSON object.")
+    _validate_json_value(payload)
 
     schema_version = payload.get("schema_version")
-    if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
+    if not isinstance(schema_version, str) or schema_version not in SUPPORTED_SCHEMA_VERSIONS:
         supported = ", ".join(sorted(SUPPORTED_SCHEMA_VERSIONS))
         raise AnalysisRequestError(
             f"Unsupported schema_version {schema_version!r}; supported: {supported}."

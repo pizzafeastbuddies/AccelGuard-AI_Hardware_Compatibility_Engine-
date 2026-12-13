@@ -84,7 +84,7 @@ When a version is pinned, `normalize_dependency` writes these keys into
 
 | Function | Purpose |
 |---|---|
-| `scan_project(root)` | Finds `requirements*.txt`, `environment.yml` / `environment.yaml` in the root and `*.txt` in a `requirements/` folder. It does not recurse, so virtual environments are never scanned. Raises `NotADirectoryError`. |
+| `scan_project(root)` | Finds `requirements*.txt`, `environment.yml` / `environment.yaml` in the root and `*.txt` in a `requirements/` folder. Constraint files with names such as `constraints.txt` or `constraints-*.txt` are excluded. It does not recurse, so virtual environments are never scanned. Symlinks resolving outside the project are excluded. Raises `NotADirectoryError`. |
 | `parse_project(root, *, manifests=None, project_id=None, project_name=None)` | Scans (or uses the given manifests), parses them, and returns a `ParseResult`. |
 | `parse_manifest_text(text, manifest_type, *, project_id=None, project_name=None)` | Parses inline manifest content, e.g. from an API request. |
 | `parse_manifest_file(path, *, root=None, manifest_type=None)` | Parses one manifest; `source_file` is recorded relative to `root`. |
@@ -106,7 +106,9 @@ validators enforce both.
 Other behaviour:
 
 - `project_id` defaults to a slug of the project name (`ml_project` → `ml-project`).
-- `project_name` defaults to the folder name or the `name:` in `environment.yml`.
+- `project_name` precedence is: an explicit `project_name` argument/request
+  field, then the project folder name for `parse_project()`, then `name:`
+  in `environment.yml`, or `Unnamed project` for inline parsing.
 - `python_requirement` comes from the conda `python` dependency, converted to PEP 440.
 - A manifest that another manifest pulls in with `-r` is counted only once.
 - A warning is added when the same package is declared with different
