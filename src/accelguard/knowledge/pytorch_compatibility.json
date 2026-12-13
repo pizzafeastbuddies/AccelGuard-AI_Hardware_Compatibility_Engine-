@@ -1,0 +1,388 @@
+[
+  {
+    "id": "pytorch-cuda-2141-wheel-options",
+    "framework": "PyTorch",
+    "backend": "CUDA",
+    "version_constraints": [
+      "PyTorch 2.14.1 is the previous release; its official previous-versions page lists CUDA wheel indexes cu126, cu130, and cu132."
+    ],
+    "python_constraints": [
+      "This record does not encode the complete operating-system and Python wheel matrix for each install command."
+    ],
+    "wheel_tags": [
+      "cu126",
+      "cu130",
+      "cu132"
+    ],
+    "validated_releases": [],
+    "distribution_channels": [
+      "Official PyTorch pip wheels"
+    ],
+    "runtime_requirements": null,
+    "driver_requirements": null,
+    "hardware_constraints": [
+      "The install commands do not establish support for a particular GPU model or architecture."
+    ],
+    "architecture_support": [],
+    "os_constraints": [
+      "This record does not encode the complete operating-system and Python matrix for each install command."
+    ],
+    "support_status": "unknown",
+    "evidence_status": "partially_verified",
+    "evidence_type": "official_install_options",
+    "source_urls": [
+      "https://pytorch.org/get-started/previous-versions/",
+      "https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html"
+    ],
+    "last_verified": "2026-12-13",
+    "explanation": "The PyTorch page establishes that these CUDA wheel distributions are published, not that a specific wheel, driver, GPU, operating system, or workload combination will work. NVIDIA's separate minor-version compatibility floors are general CUDA facts, not exact driver requirements for this PyTorch/GPU/workload pairing.",
+    "limitations": [
+      "Exact PyTorch wheel, driver, GPU, and workload compatibility is unknown.",
+      "NVIDIA CUDA minor-version driver floors alone do not validate a PyTorch build or GPU model."
+    ],
+    "general_compatibility_facts": [
+      "NVIDIA documents CUDA 11.x minor-version compatibility from driver >=450, CUDA 12.x from >=525, and CUDA 13.x from >=580, subject to feature, PTX, architecture, and same-major-family caveats; these are not validated driver requirements for this specific PyTorch wheel, GPU, or workload."
+    ],
+    "source_scope": [
+      "The PyTorch page documents install commands; the NVIDIA page documents general CUDA minor-version compatibility."
+    ],
+    "unknown_fields": [
+      "runtime_requirements",
+      "driver_requirements"
+    ]
+  },
+  {
+    "id": "pytorch-cuda-2150-pip-wheels",
+    "framework": "PyTorch",
+    "backend": "CUDA",
+    "version_constraints": [
+      "PyTorch 2.15.0 is the stable release documented by the versioned release notes.",
+      "The release matrix lists CUDA 13.2 as stable and CUDA 13.4 as experimental for PyTorch 2.15."
+    ],
+    "python_constraints": [
+      "The PyTorch 2.15 release matrix lists Python 3.11 through 3.15, with 3.15t experimental; wheel availability for every platform/interpreter combination is not established by this record."
+    ],
+    "wheel_tags": [
+      "cu132 (stable CUDA 13.2 wheel)",
+      "cu134 (CUDA 13.4 experimental wheel)"
+    ],
+    "validated_releases": [],
+    "distribution_channels": [
+      "Official upstream PyTorch pip wheels; not NVIDIA NGC containers"
+    ],
+    "runtime_requirements": null,
+    "driver_requirements": null,
+    "hardware_constraints": [
+      "The release architecture matrix applies to the listed PyTorch 2.15 CUDA builds and does not establish workload or GPU-SKU execution."
+    ],
+    "architecture_support": [
+      "Linux x86_64 and Windows release wheels list SASS targets Turing sm_75, Ampere sm_80/sm_86, Hopper sm_90, and Blackwell sm_100/sm_120 for CUDA 13.2.2 and 13.4.3.",
+      "Linux aarch64 release wheels list SASS targets Ampere sm_80, Hopper sm_90, and Blackwell sm_100/sm_110/sm_120 for CUDA 13.2.2 and 13.4.3.",
+      "Release wheels are documented as SASS-only. Ada sm_89 is not listed as a native SASS target; NVIDIA documents Ampere sm_86 cubin compatibility with Ada sm_89, but this does not verify a specific PyTorch workload.",
+      "The release matrix does not list Maxwell sm_50, Pascal sm_6x, or Volta sm_70 among these release-wheel SASS targets; this statement is scoped to the listed builds."
+    ],
+    "os_constraints": [
+      "The cited release matrix distinguishes Linux x86_64/Windows builds from Linux aarch64 builds; architecture target lists differ."
+    ],
+    "support_status": "unknown",
+    "evidence_status": "partially_verified",
+    "evidence_type": "official_release_matrix_and_compatibility_guidance",
+    "source_urls": [
+      "https://github.com/pytorch/pytorch/releases/tag/v2.15.0",
+      "https://github.com/pytorch/pytorch/blob/main/RELEASE.md",
+      "https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html",
+      "https://docs.nvidia.com/cuda/ada-compatibility-guide/"
+    ],
+    "last_verified": "2026-12-13",
+    "explanation": "PyTorch's release documentation separates stable CUDA 13.2 from experimental CUDA 13.4 and lists SASS targets per platform build. NVIDIA's CUDA driver floors and cubin rules are general compatibility facts, not proof that an exact PyTorch/GPU/workload tuple executes.",
+    "limitations": [
+      "The exact driver, GPU model, Python wheel filename, and workload pairing is not validated here.",
+      "The research batch records an unresolved inconsistency in the general install selector; this record follows the versioned release notes and release matrix and does not claim that every possible index tag has been exhaustively checked.",
+      "Do not interpret architectures absent from the listed SASS table as a universal statement about other builds, channels, or releases."
+    ],
+    "general_compatibility_facts": [
+      "NVIDIA documents CUDA 13.x minor-version compatibility from driver >=580, with newer drivers supported through backward compatibility; feature, PTX, architecture, and same-major-family caveats apply.",
+      "CUDA minor-version compatibility can fail for features requiring a newer driver, PTX on older drivers, or NVCC builds without an explicit target architecture; these conditions do not establish a PyTorch wheel's exact driver floor."
+    ],
+    "source_scope": [
+      "PyTorch 2.15 release notes and release matrix; NVIDIA CUDA compatibility and Ada cubin documentation."
+    ],
+    "unknown_fields": [
+      "runtime_requirements",
+      "driver_requirements"
+    ]
+  },
+  {
+    "id": "pytorch-ngc-2610-container",
+    "framework": "PyTorch",
+    "backend": "CUDA",
+    "version_constraints": [
+      "NVIDIA PyTorch container release 26.10 contains pre-release PyTorch 2.15.0a0+875d815502 and CUDA Toolkit 13.4.3.001; this is not the upstream stable 2.15.0 pip wheel."
+    ],
+    "python_constraints": [
+      "The container image uses Python 3.12."
+    ],
+    "wheel_tags": [],
+    "validated_releases": [
+      "NVIDIA PyTorch container release 26.10"
+    ],
+    "distribution_channels": [
+      "NVIDIA NGC container image"
+    ],
+    "runtime_requirements": "The image includes a prebuilt PyTorch 2.15.0a0+875d815502 installation and CUDA Toolkit 13.4.3.001.",
+    "driver_requirements": null,
+    "hardware_constraints": [
+      "The container release notes refer users to NVIDIA's separate framework support matrix for exact container/GPU support; no specific GPU or workload is validated by this record."
+    ],
+    "architecture_support": [],
+    "os_constraints": [
+      "The container image is based on Ubuntu 24.04; this describes the image, not all compatible host configurations."
+    ],
+    "support_status": "supported",
+    "evidence_status": "verified",
+    "evidence_type": "official_container_release_contents",
+    "source_urls": [
+      "https://docs.nvidia.com/deeplearning/frameworks/pytorch-release-notes/rel-26-10.html",
+      "https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html"
+    ],
+    "last_verified": "2026-12-13",
+    "explanation": "This record documents the published contents of NVIDIA's 26.10 container. The NGC pre-release, container CUDA version, and image OS are kept separate from upstream stable PyTorch pip-wheel facts; exact host driver/GPU/workload compatibility is not inferred.",
+    "limitations": [
+      "The NGC release's host driver compatibility must be checked against NVIDIA's CUDA guidance and framework support matrix.",
+      "A published container is not evidence that every NVIDIA GPU or workload is supported."
+    ],
+    "general_compatibility_facts": [],
+    "installation_methods": [
+      "NVIDIA publishes this as a container image; do not merge its contents with upstream pip-wheel records."
+    ],
+    "source_scope": [
+      "NVIDIA optimized PyTorch container release 26.10, not upstream PyTorch pip wheels."
+    ],
+    "unknown_fields": [
+      "driver_requirements"
+    ]
+  },
+  {
+    "id": "pytorch-rocm-2150-install-options",
+    "framework": "PyTorch",
+    "backend": "ROCm",
+    "version_constraints": [
+      "PyTorch 2.15.0 is listed in AMD's ROCm Core SDK 10.2.0 AI ecosystem support information.",
+      "PyTorch's release matrix lists stable ROCm 7.14 for 2.15; PyTorch release notes also list a ROCm 10.0 wheel line. These wheel tags are distinct from AMD's validated ROCm Core SDK release 10.2.0."
+    ],
+    "python_constraints": [
+      "AMD documents Python 3.11 through 3.14 for the cited ROCm 10.2.0 PyTorch options; do not inherit PyTorch's broader Python range without matching AMD evidence."
+    ],
+    "wheel_tags": [
+      "rocm7.14 (stable PyTorch 2.15 wheel line)",
+      "rocm10.0 (additional PyTorch 2.15 wheel line)"
+    ],
+    "validated_releases": [
+      "AMD ROCm Core SDK 10.2.0 (AMD's PyTorch 2.15 validation listing; not a PyTorch wheel tag)"
+    ],
+    "distribution_channels": [
+      "PyTorch pip wheels",
+      "AMD-documented Docker image options; exact coverage is method-specific"
+    ],
+    "runtime_requirements": "ROCm/HIP user-space runtime is required; the PyTorch wheel tag and AMD's separately validated ROCm Core SDK release are different version facts.",
+    "driver_requirements": "Use the AMD driver applicable to the selected GPU and operating system in AMD's compatibility matrix; no single driver floor is asserted for every listed option.",
+    "hardware_constraints": [
+      "AMD documentation lists supported Instinct, Radeon, and Ryzen APU hardware, but exact support is device-, OS-, ROCm-, PyTorch-, and method-specific.",
+      "For the documented Windows PyTorch 2.15 targets, AMD lists gfx1100, gfx1101, gfx1102, gfx1103, gfx1150, gfx1151, gfx1152, gfx1153, gfx1200, and gfx1201; do not generalize this list to Linux or other Windows builds."
+    ],
+    "architecture_support": [
+      "Use exact AMD LLVM targets (gfx identifiers) from the versioned AMD hardware support matrix; a device-family label alone does not establish a supported target."
+    ],
+    "os_constraints": [
+      "AMD's cited install listing includes Ubuntu 26.04 with Python 3.14 and Ubuntu 24.04 with Python 3.12 options; this is not a complete OS/GPU cross-product.",
+      "AMD's matrix separates supported Linux distributions and Windows targets by GPU and release; listed OS and hardware families must not be combined as a Cartesian product."
+    ],
+    "support_status": "supported",
+    "evidence_status": "partially_verified",
+    "evidence_type": "official_release_matrix_and_installation_options",
+    "source_urls": [
+      "https://github.com/pytorch/pytorch/releases/tag/v2.15.0",
+      "https://github.com/pytorch/pytorch/blob/main/RELEASE.md",
+      "https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html",
+      "https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html",
+      "https://rocm.docs.amd.com/en/latest/about/release-notes.html",
+      "https://rocm.docs.amd.com/en/latest/about/transition-guide-TheRock.html"
+    ],
+    "last_verified": "2026-12-13",
+    "explanation": "Here, supported means AMD and PyTorch publish the recorded installation or validation options; it does not mean every GPU family/model, operating system, version, method, or workload is compatible. Upstream PyTorch wheel tags, AMD's ROCm Core SDK validated release, and installation methods remain separate evidence dimensions.",
+    "limitations": [
+      "The exact GPU/OS/driver/PyTorch wheel combinations must be resolved from AMD's compatibility matrix and release-specific documentation.",
+      "The documented wheel and Docker options do not establish identical hardware or platform coverage across methods.",
+      "No workload-specific execution is validated here."
+    ],
+    "general_compatibility_facts": [
+      "AMD's transition guide describes the ROCm Core SDK and legacy ROCm release streams separately; do not infer that a wheel tag and SDK release are interchangeable."
+    ],
+    "installation_methods": [
+      "AMD lists Docker and pip installation options; method-specific version and hardware coverage still applies."
+    ],
+    "source_scope": [
+      "PyTorch 2.15 release facts, AMD ROCm Core SDK 10.2.0 validation, and AMD installation methods are recorded as separate scopes."
+    ],
+    "unknown_fields": []
+  },
+  {
+    "id": "pytorch-xpu-2150-prerequisites",
+    "framework": "PyTorch",
+    "backend": "XPU",
+    "version_constraints": [
+      "Intel's versioned prerequisites are specific to PyTorch 2.15 and must not be extrapolated to other releases.",
+      "Intel states that XPU support is native in stock PyTorch wheels starting with PyTorch 2.5."
+    ],
+    "python_constraints": [
+      "The PyTorch 2.15 release matrix lists Python 3.11 through 3.15, with 3.15t experimental; this record does not establish XPU wheel availability for every interpreter."
+    ],
+    "wheel_tags": [
+      "Official PyTorch XPU wheel index (XPU)"
+    ],
+    "validated_releases": [
+      "Intel OMIX 0.4.0 is validated with PyTorch 2.15 for the specifically listed Arc Pro B-Series models.",
+      "Intel Deep Learning Essentials 2026.1.3 is the PyTorch 2.15 source-build prerequisite for the separate driver-plus-DLE Linux/Windows paths; it is not an official wheel runtime version."
+    ],
+    "distribution_channels": [
+      "Official stock PyTorch pip wheels"
+    ],
+    "runtime_requirements": "PyTorch states that runtime libraries for official XPU wheels come with the wheel dependencies; see the platform-specific evidence fields for separately installed drivers and versioned validation stacks.",
+    "driver_requirements": "An Intel GPU driver is required. The exact platform and release-specific facts are recorded separately below.",
+    "hardware_constraints": [
+      "Intel's PyTorch 2.15 guide validates OMIX for Arc Pro B50, B60, B65, and B70 on Ubuntu 24.04/26.04; other GPU families use different documented installation paths.",
+      "Intel lists specific data-center, Arc client, and Core Ultra GPU families for its Linux, Windows 11, and WSL2 prerequisites; the guide's model/OS lists are not universal workload validation."
+    ],
+    "architecture_support": [
+      "Intel XPU availability depends on the specific GPU model and PyTorch release; this record does not assert operator- or workload-level coverage."
+    ],
+    "os_constraints": [
+      "Intel's PyTorch 2.15 prerequisite guide documents Linux Ubuntu 24.04/26.04, Windows 11, and WSL2 guests on Ubuntu 24.04/26.04, with hardware and installation path varying by OS."
+    ],
+    "support_status": "supported",
+    "evidence_status": "partially_verified",
+    "evidence_type": "official_versioned_prerequisites",
+    "source_urls": [
+      "https://docs.pytorch.org/docs/main/notes/get_start_xpu.html",
+      "https://www.intel.com/content/www/us/en/developer/articles/tool/pytorch-prerequisites-for-intel-gpu/2-15.html",
+      "https://www.intel.com/content/www/us/en/developer/tools/oneapi/optimization-for-pytorch.html",
+      "https://github.com/pytorch/pytorch/blob/main/RELEASE.md"
+    ],
+    "last_verified": "2026-12-13",
+    "explanation": "This record separates official-wheel runtime-library delivery, Intel's PyTorch 2.15 Linux validation options, Windows host driver validation, and WSL2 guest user-mode runtime requirements. These are source-backed prerequisites, not GPU execution validation by this project.",
+    "limitations": [
+      "Intel's Linux package paths differ by GPU family; the listed OMIX and Deep Learning Essentials values are not interchangeable or generic wheel runtime dependencies.",
+      "The Windows driver version and Linux validation packages are specific to Intel's PyTorch 2.15 guide, not every PyTorch release.",
+      "No claim is made about operator, workload, or unlisted hardware-model coverage."
+    ],
+    "wheel_runtime_dependencies": [
+      "For official PyTorch XPU wheels, PyTorch says runtime libraries come with the wheel dependencies; exact dependency versions are not enumerated here."
+    ],
+    "linux_validated_components": [
+      "For PyTorch 2.15, Intel validates OMIX 0.4.0 for Arc Pro B50/B60/B65/B70 on Ubuntu 24.04/26.04; it is a bundled software stack, not a component-by-component wheel runtime list.",
+      "For the separately documented Linux driver-plus-DLE path, Intel lists Deep Learning Essentials 2026.1.3 for PyTorch 2.15; DLE is needed for source builds and may be skipped when using official wheel binaries."
+    ],
+    "windows_host_driver_requirements": [
+      "For PyTorch 2.15 on the documented Windows 11 path, Intel validates graphics driver 32.0.101.9033 WHQL Certified or newer."
+    ],
+    "wsl2_guest_runtime_requirements": [
+      "For the documented PyTorch 2.15 WSL2 path, install Intel user-mode runtime packages libze1, libze-intel-gpu1, intel-opencl-icd, clinfo, libze-dev, and intel-ocloc in the guest; the Windows host driver owns the GPU and no Linux kernel-mode GPU driver is installed in the WSL2 guest."
+    ],
+    "source_scope": [
+      "Intel's versioned PyTorch 2.15 prerequisite guide; PyTorch's general XPU wheel documentation; PyTorch 2.15 release Python matrix."
+    ],
+    "unknown_fields": []
+  },
+  {
+    "id": "pytorch-cpu-2141-wheel-option",
+    "framework": "PyTorch",
+    "backend": "CPU",
+    "version_constraints": [
+      "The official PyTorch previous-versions page lists a CPU-only wheel install option for PyTorch 2.14.1."
+    ],
+    "python_constraints": [
+      "The complete operating-system and Python combinations for the CPU install option are not encoded in this record."
+    ],
+    "wheel_tags": [
+      "cpu"
+    ],
+    "validated_releases": [],
+    "distribution_channels": [
+      "Official PyTorch pip wheels"
+    ],
+    "runtime_requirements": "The cited page establishes a CPU-only wheel option but this record does not encode all Python or platform prerequisites.",
+    "driver_requirements": "Driver requirements for a particular CPU host are not established by the cited distribution listing.",
+    "hardware_constraints": [
+      "This record establishes CPU-only wheel availability, not CPU model or instruction-set coverage."
+    ],
+    "architecture_support": [],
+    "os_constraints": [
+      "The complete operating-system and Python combinations for the CPU install option are not encoded in this record."
+    ],
+    "support_status": "supported",
+    "evidence_status": "partially_verified",
+    "evidence_type": "official_install_option",
+    "source_urls": [
+      "https://pytorch.org/get-started/previous-versions/"
+    ],
+    "last_verified": "2026-12-12",
+    "explanation": "The official page publishes a CPU-only PyTorch 2.14.1 install option. This is a distribution fact and does not establish support for every CPU or workload.",
+    "limitations": [
+      "CPU model, instruction-set, platform, and workload support are not determined by wheel availability."
+    ],
+    "source_scope": [
+      "PyTorch previous-versions install option only."
+    ],
+    "unknown_fields": []
+  },
+  {
+    "id": "pytorch-mps-2150-backend",
+    "framework": "PyTorch",
+    "backend": "MPS",
+    "version_constraints": [
+      "PyTorch 2.15 documents the MPS backend and reports macOS 15.0+ in its availability-check message.",
+      "PyTorch 2.11 documentation reports macOS 12.3+ in its MPS availability-check message; that older version-specific value must not be generalized to PyTorch 2.15."
+    ],
+    "python_constraints": [
+      "The PyTorch 2.15 release matrix lists Python 3.11 through 3.15, with 3.15t experimental; this record does not encode the complete macOS wheel matrix."
+    ],
+    "wheel_tags": [
+      "Official PyTorch macOS wheel; MPS availability depends on an MPS-enabled build"
+    ],
+    "validated_releases": [],
+    "distribution_channels": [
+      "Official PyTorch pip wheels"
+    ],
+    "runtime_requirements": "PyTorch's MPS backend uses Apple's Metal and Metal Performance Shaders frameworks; the cited PyTorch pages do not provide a complete system runtime matrix.",
+    "driver_requirements": "The cited PyTorch MPS pages specify macOS/device availability checks, not a separate driver version requirement.",
+    "hardware_constraints": [
+      "An MPS-enabled Apple device is required; the cited PyTorch documentation does not provide a complete per-model hardware matrix."
+    ],
+    "architecture_support": [],
+    "os_constraints": [
+      "PyTorch 2.15's MPS availability-check message says macOS 15.0+; this is PyTorch documentation wording, not an Apple-published system requirement."
+    ],
+    "support_status": "supported",
+    "evidence_status": "partially_verified",
+    "evidence_type": "official_backend_documentation",
+    "source_urls": [
+      "https://docs.pytorch.org/docs/2.15/notes/mps.html",
+      "https://docs.pytorch.org/docs/2.11/notes/mps.html",
+      "https://github.com/pytorch/pytorch/blob/main/RELEASE.md"
+    ],
+    "last_verified": "2026-12-13",
+    "explanation": "The cited PyTorch docs document MPS and version-specific availability messages. They do not establish Apple's own minimum OS policy or validate an exact Mac/PyTorch/workload combination.",
+    "limitations": [
+      "The macOS floor comes from PyTorch availability-check text; Apple's own requirements documentation has not been used to establish a system requirement.",
+      "PyTorch documents that MPS does not support float64 or complex128; double-precision tensors cannot be moved to MPS and the MPS fallback setting does not apply to them.",
+      "Operator-level support and CPU fallback behavior can vary; MPS backend availability is not proof every workload executes on the GPU."
+    ],
+    "general_compatibility_facts": [
+      "The cited MPS version documents are from PyTorch, not Apple; macOS values are version-specific availability-check messages rather than a universal requirement."
+    ],
+    "source_scope": [
+      "PyTorch MPS documentation for versions 2.15 and 2.11; Apple's own OS requirement has not been established."
+    ],
+    "unknown_fields": []
+  }
+]
