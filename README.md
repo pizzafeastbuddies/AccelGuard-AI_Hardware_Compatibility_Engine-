@@ -247,6 +247,13 @@ If information is insufficient, AccelGuard says so. Predictions are preliminary 
 
 ## Contributors
 
-- [PizzaBuddies (@pizzafeastbuddies)](https://github.com/pizzafeastbuddies) — Python engine foundation and curated PyTorch compatibility knowledge ([#1](https://github.com/pizzafeastbuddies/AccelGuard-AI_Hardware_Compatibility_Engine-/pull/1), [#2](https://github.com/pizzafeastbuddies/AccelGuard-AI_Hardware_Compatibility_Engine-/pull/2)).
-- [Topo Anthony Morolong (@Topo-Anthony-Morolong)](https://github.com/Topo-Anthony-Morolong) — manifest parsing and JSON reporting ([#3](https://github.com/pizzafeastbuddies/AccelGuard-AI_Hardware_Compatibility_Engine-/pull/3)).
-- [Raja Salman (@raja-salman-hq)](https://github.com/raja-salman-hq) — Python engine frontend/backend integration ([#4](https://github.com/pizzafeastbuddies/AccelGuard-AI_Hardware_Compatibility_Engine-/pull/4)).
+### Core Development
+
+- **William Leong** — Team leader for hardware profiles and Python compatibility analysis, including compatibility knowledge and rules, findings, verdicts, risk, mitigations, tests, and integration of research.
+- **Topo Morolong** — Manifest parsing and dependency normalization for `requirements.txt` and `environment.yml`, project/result models, and parser tests.
+- **Raja Salman** — React/Express integration, including request validation, Python subprocess orchestration, JSON exchange, result presentation, error handling, and integration tests.
+
+### Research & Data
+
+- **Ayesha Amin** — Cross-platform PyTorch and backend compatibility research across CUDA, ROCm, XPU/oneAPI, and Apple MPS, with structured evidence and sources.
+- **Zainab Abdul Rehman** — NVIDIA CUDA/PyTorch research covering driver and runtime requirements, GPU architecture support, constraints, and technical evidence.
