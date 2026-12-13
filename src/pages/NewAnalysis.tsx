@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type {
   Dependency,
+  GithubManifest,
   GithubInspectionResult,
   InputSource,
   InspectionInfo,
@@ -28,6 +29,7 @@ import type {
   RepoMeta,
   TargetEnvironment,
 } from '@shared/types';
+import { PYTHON_MANIFEST_PREVIEW_MAX_CODE_POINTS as pythonManifestPreviewMaxCodePoints } from '@shared/types';
 import { dedupeDependencies, detectSignals, lookupCatalog } from '@shared/catalog';
 import { detectManifestKind, parseManifest, type ManifestKind } from '@shared/parser';
 import { environmentCompleteness, missingEnvFields } from '@shared/environment';
@@ -46,11 +48,18 @@ import {
   Input,
   PageHeader,
   Segmented,
+  Select,
   Textarea,
   Toggle,
 } from '../components/ui';
 import { Badge, PresetBadge, VendorBadge } from '../components/badges';
 import { api, ApiError, type PythonAnalysisResponse, type PythonAnalyzeRequest } from '../lib/api';
+import { formatPythonRiskLabel } from '../lib/pythonRisk';
+import {
+  buildGitHubPythonProjectRequest,
+  isGitHubManifestPreviewable,
+  resolvePastedPythonManifest,
+} from '../lib/pythonManifest';
 import { consumeAnalysisDraft, getCurrentEnvironment, getDefaultEnvironment } from '../lib/storage';
 import { classNames } from '../lib/utils';
 
@@ -100,6 +109,8 @@ export function NewAnalysis() {
   const [sourceTab, setSourceTab] = useState<SourceTab>('github');
   const [dependencies, setDependencies] = useState<Dependency[]>([]);
   const [manifestText, setManifestText] = useState('');
+  const [githubManifests, setGithubManifests] = useState<GithubManifest[]>([]);
+  const [selectedGithubManifestPath, setSelectedGithubManifestPath] = useState('');
   const [config, setConfig] = useState<ProjectConfig>({});
   const [inspection, setInspection] = useState<InspectionInfo | null>(null);
   const [repoMeta, setRepoMeta] = useState<RepoMeta | null>(null);
@@ -159,10 +170,56 @@ export function NewAnalysis() {
   const missing = missingEnvFields(target);
   const nameError = submitted && !name.trim() ? 'Project name is required.' : undefined;
   const targetNameError = submitted && !target.name.trim() ? 'Target environment label is required.' : undefined;
+  const isGitHubPythonPreview = source === 'github' && sourceTab === 'github';
+  const selectedGithubManifest = githubManifests.find(
+    (manifest) => manifest.path === selectedGithubManifestPath,
+  );
+  const selectedGithubManifestIsPreviewable = isGitHubManifestPreviewable(selectedGithubManifest);
+  const githubPythonPreviewMessage = (() => {
+    if (selectedGithubManifest?.previewStatus === 'too_large') {
+      return `${selectedGithubManifest.path} exceeds the ${pythonManifestPreviewMaxCodePoints.toLocaleString()}-code-point Python preview limit. Choose another manifest or paste a smaller section.`;
+    }
+    if (selectedGithubManifest?.previewStatus === 'source_path_too_long') {
+      return `${selectedGithubManifest.path} exceeds the source path limit and cannot be sent for Python preview.`;
+    }
+    if (selectedGithubManifest?.previewStatus === 'unsupported') {
+      return `${selectedGithubManifest.path} is not supported by the Python preview. setup.py remains available for dependency inspection only.`;
+    }
+    if (selectedGithubManifest?.previewStatus === 'empty') {
+      return `${selectedGithubManifest.path} is empty and cannot be sent for Python preview.`;
+    }
+    if (selectedGithubManifestIsPreviewable) {
+      return `Only ${selectedGithubManifest?.path} will be sent; other manifests will not be combined.`;
+    }
+    if (githubManifests.length === 0) {
+      return 'Inspect a repository to load original manifest content for Python preview.';
+    }
+    const hasPreviewableManifest = githubManifests.some(isGitHubManifestPreviewable);
+    if (!hasPreviewableManifest) {
+      const limitations: string[] = [];
+      if (githubManifests.some((manifest) => manifest.previewStatus === 'too_large')) {
+        limitations.push(`files over ${pythonManifestPreviewMaxCodePoints.toLocaleString()} Unicode code points are unavailable`);
+      }
+      if (githubManifests.some((manifest) => manifest.previewStatus === 'source_path_too_long')) {
+        limitations.push('one or more manifest paths exceed the Python source path limit');
+      }
+      if (githubManifests.some((manifest) => manifest.previewStatus === 'unsupported')) {
+        limitations.push('setup.py is unsupported for Python preview');
+      }
+      if (githubManifests.some((manifest) => manifest.previewStatus === 'empty')) {
+        limitations.push('empty manifests cannot be previewed');
+      }
+      const reason = limitations.length > 0 ? ` ${limitations.join('; ')}.` : '';
+      return `No supported manifest is available for Python preview.${reason} Paste a supported manifest instead.`;
+    }
+    return 'Select one supported manifest for Python preview. Multiple manifest files are never combined.';
+  })();
 
   const applyManifestText = (text: string, kind: ManifestKind, fileName: string, method: 'manual' | 'file-upload') => {
     const parsed = parseManifest(text, kind, fileName);
     setManifestText(text);
+    setGithubManifests([]);
+    setSelectedGithubManifestPath('');
     setDependencies(parsed);
 
     setConfig({});
@@ -200,6 +257,10 @@ export function NewAnalysis() {
       return;
     }
     setInspecting(true);
+    setSource('github');
+    setGithubManifests([]);
+    setSelectedGithubManifestPath('');
+    setManifestText('');
     setGithubError(null);
     setWarnings([]);
     try {
@@ -211,7 +272,9 @@ export function NewAnalysis() {
       setName(result.project.name);
       setDescription(result.project.description ?? '');
       setDependencies(result.project.dependencies);
-      setManifestText(result.project.dependencies.map((dep) => dep.raw || `${dep.name}${dep.spec}`).join('\n'));
+      setGithubManifests(result.project.manifests);
+      setSelectedGithubManifestPath('');
+      setManifestText('');
       setConfig(result.project.config);
       setSource('github');
       setRepoUrl(result.repo.htmlUrl);
@@ -233,13 +296,12 @@ export function NewAnalysis() {
 
   const handlePasteParse = () => {
     setPasteError(null);
-    if (!pasteText.trim()) {
-      setPasteError('Paste a requirements.txt or pyproject.toml first.');
+    const pastedManifest = resolvePastedPythonManifest(pasteText, pasteFormat);
+    if (!pastedManifest) {
+      setPasteError('Paste a supported Python manifest first.');
       return;
     }
-    const kind: ManifestKind = pasteFormat === 'auto' ? detectManifestKind(pasteText) : pasteFormat;
-    const fileName = kind === 'pyproject' ? 'pyproject.toml' : 'requirements.txt';
-    applyManifestText(pasteText, kind, fileName, 'manual');
+    applyManifestText(pastedManifest.content, pastedManifest.kind, pastedManifest.fileName, 'manual');
   };
 
   const handleFile = async (file: File) => {
@@ -309,6 +371,8 @@ export function NewAnalysis() {
     setName(project.name);
     setDescription(project.description ?? '');
     setDependencies(project.dependencies);
+    setGithubManifests([]);
+    setSelectedGithubManifestPath('');
     setConfig(project.config);
     setSource(project.source);
     setSourceTab('paste');
@@ -382,24 +446,48 @@ export function NewAnalysis() {
       return;
     }
 
-    const pastedManifest = sourceTab === 'paste' ? pasteText.trim() : '';
-    const fileName = inspection?.files?.[0] ?? '';
-    const rawManifestText = pastedManifest ||
-      manifestText ||
-      dependencies.map((dep) => dep.raw || `${dep.name}${dep.spec}`).join('\n');
-    if (!rawManifestText.trim()) {
-      setSubmitError('Add dependencies or provide manifest text before running the Python preview.');
-      return;
-    }
-
-    const detectedKind = detectManifestKind(rawManifestText, fileName);
-    let manifestType: PythonAnalyzeRequest['project']['manifest_type'];
-    if (source === 'pyproject' || detectedKind === 'pyproject') {
-      manifestType = 'pyproject.toml';
-    } else if (detectedKind === 'environment') {
-      manifestType = 'environment.yml';
+    let projectRequest: PythonAnalyzeRequest['project'];
+    if (isGitHubPythonPreview) {
+      const selectedProject = buildGitHubPythonProjectRequest(
+        githubManifests,
+        selectedGithubManifestPath,
+        createTransportId('project'),
+        name.trim(),
+      );
+      if (!selectedProject) {
+        setSubmitError(githubPythonPreviewMessage);
+        return;
+      }
+      projectRequest = selectedProject;
     } else {
-      manifestType = 'requirements.txt';
+      const pastedManifest = sourceTab === 'paste'
+        ? resolvePastedPythonManifest(pasteText, pasteFormat)
+        : null;
+      const fileName = inspection?.files?.[0] ?? '';
+      const rawManifestText = sourceTab === 'paste'
+        ? pastedManifest?.content ?? pasteText
+        : manifestText
+          || (source === 'github'
+            ? ''
+            : dependencies.map((dep) => dep.raw || `${dep.name}${dep.spec}`).join('\n'));
+      if (!rawManifestText.trim()) {
+        setSubmitError('Add dependencies or provide manifest text before running the Python preview.');
+        return;
+      }
+
+      const detectedKind = pastedManifest?.kind ?? detectManifestKind(rawManifestText, fileName);
+      const manifestType = pastedManifest?.manifestType
+        ?? (source === 'pyproject' || detectedKind === 'pyproject'
+          ? 'pyproject.toml'
+          : detectedKind === 'environment'
+            ? 'environment.yml'
+            : 'requirements.txt');
+      projectRequest = {
+        project_id: createTransportId('project'),
+        project_name: name.trim(),
+        manifest_type: manifestType,
+        requirements_text: rawManifestText,
+      };
     }
 
     let computeBackend: string | null = null;
@@ -413,12 +501,7 @@ export function NewAnalysis() {
 
     const request: PythonAnalyzeRequest = {
       schema_version: '1.0',
-      project: {
-        project_id: createTransportId('project'),
-        project_name: name.trim(),
-        manifest_type: manifestType,
-        requirements_text: rawManifestText,
-      },
+      project: projectRequest,
       hardware: {
         target_id: target.id?.trim() || createTransportId('target'),
         name: target.name.trim(),
@@ -442,7 +525,7 @@ export function NewAnalysis() {
       setPythonResult(response);
       push({
         title: response.mode === 'mock' ? 'Python preview complete (mock)' : 'Python analysis complete',
-        message: `${response.result.verdict} · ${response.result.risk_level} risk`,
+        message: `${response.result.verdict} · ${formatPythonRiskLabel(response.result.risk_level)}`,
         tone: response.mode === 'mock' ? 'warning' : 'success',
       });
     } catch (error) {
@@ -506,7 +589,14 @@ export function NewAnalysis() {
                   <Input
                     id="project-repo"
                     value={repoUrl}
-                    onChange={(event) => setRepoUrl(event.target.value)}
+                    onChange={(event) => {
+                      setRepoUrl(event.target.value);
+                      if (source === 'github') {
+                        setGithubManifests([]);
+                        setSelectedGithubManifestPath('');
+                        setManifestText('');
+                      }
+                    }}
                     placeholder="https://github.com/owner/repository"
                   />
                 </Field>
@@ -536,7 +626,14 @@ export function NewAnalysis() {
                   <div className="flex flex-col gap-2 sm:flex-row">
                     <Input
                       value={repoUrl}
-                      onChange={(event) => setRepoUrl(event.target.value)}
+                      onChange={(event) => {
+                        setRepoUrl(event.target.value);
+                        if (source === 'github') {
+                          setGithubManifests([]);
+                          setSelectedGithubManifestPath('');
+                          setManifestText('');
+                        }
+                      }}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter') void handleGithubInspect();
                       }}
@@ -614,6 +711,45 @@ export function NewAnalysis() {
                       ) : null}
                       <p className="mt-2 text-2xs leading-relaxed text-ink-500">
                         Only declared dependencies were read. This is not a full repository analysis, build, or execution.
+                      </p>
+                    </div>
+                  ) : null}
+                  {inspection?.method === 'github-api' ? (
+                    <div className="mt-3 border-t border-line/60 pt-3">
+                      <Field
+                        label="Manifest for Python preview"
+                        htmlFor="github-python-manifest"
+                        hint="Choose exactly one file. Other discovered manifests remain available for dependency inspection but are not combined."
+                      >
+                        <Select
+                          id="github-python-manifest"
+                          value={selectedGithubManifestPath}
+                          onChange={(event) => setSelectedGithubManifestPath(event.target.value)}
+                          disabled={!githubManifests.some(isGitHubManifestPreviewable)}
+                          className="mt-1"
+                        >
+                          <option value="">Select a supported manifest...</option>
+                          {githubManifests.map((manifest) => {
+                            const selectable = isGitHubManifestPreviewable(manifest);
+                            const detail = manifest.previewStatus === 'too_large'
+                              ? `exceeds ${pythonManifestPreviewMaxCodePoints.toLocaleString()} Unicode code points`
+                              : manifest.previewStatus === 'source_path_too_long'
+                                ? 'path exceeds Python source path limit'
+                              : manifest.previewStatus === 'unsupported'
+                                ? 'unsupported for Python preview'
+                                : manifest.previewStatus === 'empty'
+                                  ? 'empty'
+                                  : manifest.manifestType;
+                            return (
+                              <option key={manifest.path} value={manifest.path} disabled={!selectable}>
+                                {manifest.path} — {detail}
+                              </option>
+                            );
+                          })}
+                        </Select>
+                      </Field>
+                      <p className="mt-1.5 text-2xs leading-relaxed text-ink-400">
+                        {githubPythonPreviewMessage}
                       </p>
                     </div>
                   ) : null}
@@ -906,6 +1042,7 @@ export function NewAnalysis() {
                 variant="secondary"
                 size="lg"
                 loading={pythonSubmitting}
+                disabled={isGitHubPythonPreview && !selectedGithubManifestIsPreviewable}
                 icon={<FlaskConical className="h-4 w-4" />}
                 className="mt-2 w-full"
                 onClick={() => void handlePythonSubmit()}
@@ -919,7 +1056,7 @@ export function NewAnalysis() {
                       {pythonResult.mode === 'mock' ? 'Python preview (mock mode)' : 'Python analysis'}
                     </p>
                     <Badge tone={pythonResult.mode === 'mock' ? 'border-amber-500/25 bg-amber-500/10 text-amber-300' : undefined}>
-                      {pythonResult.result.risk_level} risk
+                      {formatPythonRiskLabel(pythonResult.result.risk_level)}
                     </Badge>
                   </div>
                   <p className="mt-1.5 font-mono text-2xs text-accent-blue">

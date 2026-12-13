@@ -39,6 +39,32 @@ export type FindingStatus = 'issue' | 'unknown' | 'pass';
 export type DependencyGroup = 'core' | 'optional' | 'dev' | 'unknown';
 export type InputSource = 'github' | 'manual' | 'requirements' | 'pyproject';
 export type InspectionMethod = 'manual' | 'file-upload' | 'github-api';
+/** Counts Unicode code points, matching Python's len(str), not UTF-16 code units. */
+export function countUnicodeCodePoints(value: string): number {
+  let count = 0;
+  for (let index = 0; index < value.length; count += 1) {
+    const codePoint = value.codePointAt(index);
+    index += codePoint !== undefined && codePoint > 0xffff ? 2 : 1;
+  }
+  return count;
+}
+
+const UNICODE_WHITESPACE_ONLY = /^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*$/u;
+
+/** Uses the Unicode White_Space property and preserves whitespace in nonblank paths. */
+export function isUnicodeWhitespaceOnly(value: string): boolean {
+  return UNICODE_WHITESPACE_ONLY.test(value);
+}
+
+export const PYTHON_MANIFEST_PREVIEW_MAX_CODE_POINTS = 100_000;
+export const PYTHON_SOURCE_FILE_MAX_CODE_POINTS = 1_000;
+export type PythonManifestType = 'requirements.txt' | 'environment.yml' | 'pyproject.toml';
+export type GithubManifestPreviewStatus =
+  | 'available'
+  | 'empty'
+  | 'too_large'
+  | 'source_path_too_long'
+  | 'unsupported';
 
 export interface Dependency {
   /** Normalized display name, e.g. "flash-attn". */
@@ -95,6 +121,13 @@ export interface InspectionInfo {
   files: string[];
   limitations: string[];
   repo?: RepoMeta;
+}
+
+export interface GithubManifest {
+  path: string;
+  manifestType: PythonManifestType | null;
+  content: string | null;
+  previewStatus: GithubManifestPreviewStatus;
 }
 
 export interface ProjectProfile {
@@ -224,6 +257,7 @@ export interface GithubInspectionResult {
     repoUrl: string;
     source: 'github';
     dependencies: Dependency[];
+    manifests: GithubManifest[];
     config: ProjectConfig;
     inspection: InspectionInfo;
   };

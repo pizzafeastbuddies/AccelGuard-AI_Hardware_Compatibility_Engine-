@@ -27,6 +27,7 @@ export interface PythonAnalyzeRequest {
     project_id: string;
     project_name: string;
     manifest_type: 'requirements.txt' | 'pyproject.toml' | 'environment.yml';
+    source_file?: string | null;
     requirements_text: string;
   };
   hardware: {
@@ -74,7 +75,7 @@ export interface PythonAnalysisResponse {
     analysis_id: string;
     target_id: string;
     verdict: PythonVerdict;
-    risk_level: PythonRiskLevel;
+    risk_level: PythonRiskLevel | null;
     findings: PythonFinding[];
     recommendations: string[];
     analysis_metadata?: Record<string, string | number | boolean | null>;

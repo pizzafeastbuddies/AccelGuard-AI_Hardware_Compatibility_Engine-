@@ -2,21 +2,30 @@
 
 ## Status and system boundary
 
-The Python package in `src/accelguard` is a foundation, not a working analysis
-engine. It establishes module boundaries, type contracts, and public entry
-points. Its parser, target-selection, rule-evaluation, risk, comparison, and
-reporting functions intentionally raise `NotImplementedError`.
+The Python package in `src/accelguard` provides a CLI transport boundary and
+static parsing for `requirements.txt`, PEP 621 dependency declarations in
+`pyproject.toml`, and Conda `environment.yml` files. It does not install
+dependencies, follow manifest includes, or execute project code. Compatibility
+rules, curated compatibility records, and risk assessment are not implemented;
+the analyzer therefore returns `insufficient_information` until those layers
+are available.
 
-The existing React/TypeScript/Express application remains intact and continues
-to use its own TypeScript prototype engine. The Python package is not currently
-called by the web UI or Express server. The Python engine is intended to become
-the single source of analysis truth; a future API service such as FastAPI may
-wrap its Python library interface without duplicating analysis logic.
+The legacy `/api/analyze` endpoint continues to use the TypeScript prototype
+engine. The separate Python workflow is called by the web UI through this
+request path:
+
+`React frontend → Express /api/python/analyze route → Python subprocess service → AccelGuard CLI/API → analysis result → Express response → frontend`
+
+The CLI validates the request, dispatches to a supported static manifest
+parser, and serializes the current analysis result. Compatibility rule
+evaluation and risk assessment are not implemented; results therefore remain
+`insufficient_information` with `risk_level: null` and
+`risk_assessment: "not_performed"`.
 
 ## Planned data flow
 
-1. A caller supplies an explicit project root and one or more supported
-   manifests: `requirements.txt` or `environment.yml`.
+1. A caller supplies the versioned CLI request with manifest text embedded
+   directly; no project root or manifest include paths are followed.
 2. The parser layer turns manifest declarations into normalized dependency
    records. It does not install packages or solve an environment.
 3. The Pydantic model layer represents `ProjectProfile` and normalized
@@ -25,25 +34,26 @@ wrap its Python library interface without duplicating analysis logic.
    successful, partial, and failed parsing; `AnalysisResult` is per target.
 4. Hardware presets and user-provided overrides describe requested targets;
    they are not discovered from the machine.
-5. The core analyzer will evaluate deterministic built-in rules, retain
-   evidence and unknowns, and later support risk interpretation and
-   multi-target comparison.
-6. The reporting layer will expose structured JSON output to CLI and library
-   callers.
+5. The core analyzer currently preserves uncertainty and records that no rules
+   or risk assessment were run. Deterministic compatibility rules and
+   multi-target comparison remain future work.
+6. The reporting layer exposes JSON result and versioned CLI transport output.
 
-The data contracts and public interfaces exist today. Parsing, target
-management, compatibility evaluation, risk calculation, comparison, and
-report generation remain unimplemented.
+The CLI, request validation, manifest parsing, and JSON transport serialization
+are implemented. Hardware target management, compatibility evaluation, risk
+calculation, and multi-target comparison remain unimplemented.
 
 ## Module responsibilities
 
 - `api.py`: stable Python library entry point.
-- `cli.py`: Typer application entry point.
+- `cli.py`: Typer application entry point; `analyze --input` emits the
+  versioned JSON response used by Express.
 - `models/`: Pydantic contracts shared by layer boundaries.
-- `parsers/`: supported manifest readers and common normalization boundary.
+- `parsers/`: static supported-manifest readers and common normalization.
 - `hardware/`: built-in preset and custom target selection boundaries.
-- `core/`: analysis orchestration, deterministic rules, risk, and comparison.
-- `reporting/`: structured output boundary.
+- `core/`: analysis orchestration; rule evaluation, risk, and comparison remain
+  unimplemented.
+- `reporting/`: structured result and transport serialization.
 
 Dependencies flow inward to the models. The models do not import parsers,
 hardware, core, or reporting modules, which keeps the layer graph acyclic.

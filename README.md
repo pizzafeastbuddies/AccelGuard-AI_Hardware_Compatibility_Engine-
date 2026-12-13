@@ -159,24 +159,42 @@ src/                    # React + Vite + Tailwind UI
   lib/                  # API client, local storage, stats, export helpers
 ```
 
-The existing TypeScript prototype keeps its analysis rules independent of React and Express. The same TypeScript rules are used by the seed script, API, and reports. The Python engine foundation below is a separate scaffold and is not yet connected to that application.
+The existing TypeScript prototype keeps its analysis rules independent of React and Express. The same TypeScript rules are used by the seed script, API, and reports. The Python workflow is exposed separately through `/api/python/analyze`; it does not replace the legacy `/api/analyze` endpoint.
 
 ---
 
-## Python engine foundation
+## Python CLI and integration
 
-The planned Python engine is intended to become AccelGuard's single source of analysis truth. This repository now includes its `src/accelguard` package boundaries, typed Pydantic contracts (`ProjectProfile`, `Dependency`, `HardwareProfile`, `Finding`, `ParseResult`, and `AnalysisResult`), public library and CLI entry points, packaging configuration, documentation, and import smoke tests. Analysis behavior is deliberately **not implemented yet**: parsers, dependency resolution, hardware detection, compatibility rules, risk scoring, multi-target analysis, and report generation remain future work.
+The Python package validates the version 1.0 analysis request, statically parses
+`requirements.txt`, PEP 621 dependencies from `pyproject.toml`, and Conda
+`environment.yml`, and emits the same response envelope consumed by the
+Express adapter. Manifest include files are recorded as unsupported; no project
+code is executed and no dependencies are installed or fetched.
 
-The current React/TypeScript/Express application remains intact and continues to be a prototype with its existing TypeScript rule engine. The Python package is not yet integrated with the frontend or Express API. A future FastAPI service may wrap the Python library; FastAPI is not part of this foundation.
+The Python compatibility knowledge loader, rule evaluator, and risk assessment
+are not present yet. Consequently, the CLI returns `insufficient_information`
+with no compatibility findings. Risk assessment has not been performed:
+unassessed results use `risk_level: null`, and the UI displays "Not assessed".
+No medium-risk assessment is implied. The Express Python endpoint defaults to
+visible mock mode. To select the real CLI after installing the package, set
+`ACCELGUARD_PYTHON_MODE=real`; `ACCELGUARD_PYTHON_EXECUTABLE` may override the
+default `accelguard` executable.
 
-Python **3.11+** is required. To install the Python package for development and run its foundation checks:
+Python **3.11+** is required. To install the Python package for development
+and run its tests:
 
 ```bash
 python -m pip install -e ".[dev]"
 python -m pytest
 ```
 
-The Python CLI and library interfaces are scaffolding only; they do not analyze projects or execute project code.
+The CLI accepts a JSON request file:
+
+```bash
+accelguard analyze --input request.json
+```
+
+Its output is one JSON response on stdout; diagnostics go to stderr.
 
 ---
 
@@ -184,7 +202,7 @@ The Python CLI and library interfaces are scaffolding only; they do not analyze 
 
 - Analysis history is stored server-side in `data/accelguard.json` using atomic writes.
 - The saved target environment is stored in the browser's local storage.
-- Manifest uploads are read locally in the browser; only the dependency list is posted to the API.
+- Manifest uploads are read locally in the browser. The legacy analysis endpoint receives parsed dependencies; the separate Python endpoint receives manifest text for static parsing by the local Express/Python integration.
 - GitHub inspection is server-side and optional.
 - No keys are exposed to the frontend. No analytics or external telemetry is included.
 

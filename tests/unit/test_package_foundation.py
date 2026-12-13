@@ -42,6 +42,7 @@ def test_engine_modules_import_without_circular_dependencies() -> None:
     modules = (
         "accelguard.parsers.requirements",
         "accelguard.parsers.environment_yml",
+        "accelguard.parsers.pyproject",
         "accelguard.parsers.normalizer",
         "accelguard.hardware.presets",
         "accelguard.hardware.target_manager",
