@@ -114,7 +114,7 @@ def parse_pyproject_text(
                 continue
             try:
                 dependency = parse_requirement_text(value, source_file=source_file)
-            except InvalidRequirement as error:
+            except (InvalidRequirement, ValueError) as error:
                 unsupported_entries.append(
                     UnsupportedManifestEntry(
                         source_file=source_file,

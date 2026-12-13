@@ -27,14 +27,17 @@ interface ApiServerOptions {
   executable?: (root: string) => string;
 }
 
-function pythonAnalyzeRequest(): Record<string, unknown> {
+function pythonAnalyzeRequest(
+  manifestType = 'requirements.txt',
+  manifestText = 'torch==2.5.0\n',
+): Record<string, unknown> {
   return {
     schema_version: '1.0',
     project: {
       project_id: 'route-project',
       project_name: 'Route test project',
-      manifest_type: 'requirements.txt',
-      requirements_text: 'torch==2.5.0\n',
+      manifest_type: manifestType,
+      requirements_text: manifestText,
     },
     hardware: {
       target_id: 'route-target',
@@ -261,6 +264,32 @@ describe('POST /api/python/analyze', { concurrency: false }, () => {
         await fs.readFile(server.capturePath, 'utf8'),
       ) as { requestText: string };
       assert.equal(capture.requestText, JSON.stringify(request));
+    });
+  });
+
+  it('accepts and forwards all three supported manifest types over HTTP', async () => {
+    await withApiServer({ mode: 'real' }, async (server) => {
+      const manifests = [
+        ['requirements.txt', 'torch==2.5.0\n'],
+        [
+          'environment.yml',
+          'dependencies:\n  - python=3.11\n  - pip:\n      - torch==2.5.0\n',
+        ],
+        ['pyproject.toml', '[project]\ndependencies = ["torch==2.5.0"]\n'],
+      ] as const;
+
+      for (const [manifestType, manifestText] of manifests) {
+        const request = pythonAnalyzeRequest(manifestType, manifestText);
+        assert.equal(pythonAnalyzeSchema.safeParse(request).success, true);
+        const response = await postAnalyze(server.baseUrl, request);
+        const payload: unknown = await response.json();
+        assert.equal(response.status, 200);
+        assert.equal(pythonAnalyzeResponseSchema.safeParse(payload).success, true);
+        const capture: { requestText: string } = JSON.parse(
+          await fs.readFile(server.capturePath, 'utf8'),
+        ) as { requestText: string };
+        assert.equal(capture.requestText, JSON.stringify(request));
+      }
     });
   });
 

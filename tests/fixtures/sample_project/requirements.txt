@@ -1,0 +1,8 @@
+# Sample pip manifest used by the parser tests.
+--extra-index-url https://download.pytorch.org/whl/rocm6.2
+-r requirements/base.txt
+torch==2.5.0+rocm6.2
+Torch_Vision>=0.20,<0.21 ; sys_platform == "linux"
+requests[security]~=2.31
+mypkg @ git+https://github.com/example/mypkg.git@v1
+-e .

@@ -1,359 +1,649 @@
-"""Static manifest parsing tests; no project code or remote files are executed."""
+"""Behaviour of the requirements.txt / environment.yml parsers and normalizer."""
 
-from accelguard.models.enums import PackageManager, ParseStatus
-from accelguard.models.parse_metadata import UnsupportedManifestEntry
-from accelguard.parsers.common import build_parse_result
-from accelguard.parsers.environment_yml import parse_environment_yml_text
-from accelguard.parsers.pyproject import parse_pyproject_file, parse_pyproject_text
-from accelguard.parsers.requirements import parse_requirement_text, parse_requirements_text
+import codecs
+import json
+from pathlib import Path
+
+import pytest
+
+from accelguard.models import (
+    Dependency,
+    DependencySourceType,
+    PackageManager,
+    ParseStatus,
+)
+from accelguard.parsers import (
+    AnalysisRequestError,
+    ManifestParseError,
+    detect_manifest_type,
+    extract_pinned_version,
+    normalize_dependency,
+    normalize_package_name,
+    normalize_version_specifier,
+    parse_analysis_request,
+    parse_environment_yml,
+    parse_environment_yml_text,
+    parse_manifest_text,
+    parse_project,
+    parse_requirements,
+    parse_requirements_file,
+    parse_requirements_text,
+    scan_project,
+)
+from accelguard.parsers.environment_yml import parse_conda_spec
+from accelguard.parsers.normalizer import conda_version_to_pep440
+
+SAMPLE_PROJECT = Path(__file__).resolve().parents[1] / "fixtures" / "sample_project"
+
+EXAMPLE_REQUEST = {
+    "schema_version": "1.0",
+    "project": {
+        "project_id": "project-001",
+        "project_name": "My PyTorch Project",
+        "manifest_type": "requirements.txt",
+        "requirements_text": "torch==2.5.0",
+    },
+    "hardware": {
+        "target_id": "gpu-001",
+        "name": "NVIDIA GPU",
+        "vendor": "NVIDIA",
+        "compute_backend": "CUDA",
+    },
+}
 
 
-def test_result_builder_preserves_partial_data_and_diagnostics() -> None:
-    dependency = parse_requirement_text("torch>=2", source_file="requirements.txt")
-    unsupported = UnsupportedManifestEntry(
+def by_name(dependencies: list[Dependency]) -> dict[str, Dependency]:
+    return {dependency.normalized_name: dependency for dependency in dependencies}
+
+
+# -- normalizer --------------------------------------------------------------
+
+
+def test_package_names_follow_each_package_managers_rules() -> None:
+    assert normalize_package_name("Torch_Vision", PackageManager.PIP) == "torch-vision"
+    assert normalize_package_name("zope.interface", PackageManager.PIP) == "zope-interface"
+    assert normalize_package_name("Typing_Extensions", PackageManager.CONDA) == "typing_extensions"
+
+
+def test_version_specifiers_are_canonical() -> None:
+    assert normalize_version_specifier(">= 0.20, < 0.21", PackageManager.PIP) == "<0.21,>=0.20"
+    assert normalize_version_specifier("", PackageManager.PIP) is None
+    assert normalize_version_specifier(None, PackageManager.CONDA) is None
+    assert normalize_version_specifier(">=1.25, <2", PackageManager.CONDA) == ">=1.25,<2"
+
+
+@pytest.mark.parametrize(
+    ("specifier", "manager", "expected"),
+    [
+        ("==2.5.0", PackageManager.PIP, "2.5.0"),
+        ("===2.5.0", PackageManager.PIP, "2.5.0"),
+        ("==2.5.0+rocm6.2", PackageManager.PIP, "2.5.0+rocm6.2"),
+        (">=2.5", PackageManager.PIP, None),
+        ("==2.*", PackageManager.PIP, None),
+        ("<3,>=2", PackageManager.PIP, None),
+        (None, PackageManager.PIP, None),
+        ("11.8.0", PackageManager.CONDA, "11.8.0"),
+        ("=1.26", PackageManager.CONDA, None),
+        ("1.26.*", PackageManager.CONDA, None),
+    ],
+)
+def test_extract_pinned_version(
+    specifier: str | None, manager: PackageManager, expected: str | None
+) -> None:
+    assert extract_pinned_version(specifier, manager) == expected
+
+
+@pytest.mark.parametrize(
+    ("conda", "pep440"),
+    [
+        ("=3.11", "==3.11.*"),
+        ("3.11.4", "==3.11.4"),
+        ("3.11.*", "==3.11.*"),
+        (">=3.10,<3.13", ">=3.10,<3.13"),
+        ("3.10|3.11", "3.10|3.11"),
+        (None, None),
+    ],
+)
+def test_conda_versions_translate_to_pep440(conda: str | None, pep440: str | None) -> None:
+    assert conda_version_to_pep440(conda) == pep440
+
+
+def test_normalize_dependency_extracts_local_version_and_is_idempotent() -> None:
+    raw = Dependency(
+        normalized_name="Torch",
+        original_name="Torch",
+        package_manager=PackageManager.PIP,
+        version_specifier="== 2.5.0+rocm6.2",
         source_file="requirements.txt",
-        raw_manifest_entry="--some-option",
-        reason="Unsupported option.",
+        raw_manifest_entry="Torch == 2.5.0+rocm6.2",
+        source_type=DependencySourceType.REGISTRY,
+        extras=["CUDA_Extra"],
     )
 
-    result = build_parse_result(
-        project_id="project-1",
-        project_name="Example",
-        source_file="requirements.txt",
-        dependencies=[dependency],
-        unsupported_entries=[unsupported],
-        warnings=["A recoverable warning."],
-        errors=["A recoverable parse error."],
+    normalized = normalize_dependency(raw)
+
+    assert normalized.normalized_name == "torch"
+    assert normalized.original_name == "Torch"
+    assert normalized.raw_manifest_entry == "Torch == 2.5.0+rocm6.2"
+    assert normalized.version_specifier == "==2.5.0+rocm6.2"
+    assert normalized.extras == ["cuda-extra"]
+    assert normalized.additional_metadata == {
+        "pinned_version": "2.5.0+rocm6.2",
+        "base_version": "2.5.0",
+        "local_version": "rocm6.2",
+    }
+    assert normalize_dependency(normalized) == normalized
+
+
+# -- requirements.txt --------------------------------------------------------
+
+
+def test_simple_pinned_requirement() -> None:
+    output = parse_requirements_text("torch==2.5.0")
+
+    assert output.unsupported_entries == []
+    [torch] = output.dependencies
+    assert torch.normalized_name == "torch"
+    assert torch.package_manager is PackageManager.PIP
+    assert torch.source_type is DependencySourceType.REGISTRY
+    assert torch.source_file == "requirements.txt"
+    assert torch.additional_metadata["pinned_version"] == "2.5.0"
+    assert torch.additional_metadata["line_number"] == 1
+
+
+def test_comments_continuations_and_hashes() -> None:
+    text = (
+        "# full-line comment\n"
+        "\n"
+        "numpy>=1.26  # trailing comment\n"
+        "pandas==2.2.0 \\\n"
+        "    --hash=sha256:aaa \\\n"
+        "    --hash=sha256:bbb\n"
     )
+
+    output = parse_requirements_text(text)
+
+    deps = by_name(output.dependencies)
+    assert set(deps) == {"numpy", "pandas"}
+    assert deps["numpy"].version_specifier == ">=1.26"
+    assert deps["pandas"].version_specifier == "==2.2.0"
+    assert deps["pandas"].additional_metadata["hashes"] == 2
+    assert deps["pandas"].additional_metadata["line_number"] == 4
+    assert output.unsupported_entries == []
+
+
+def test_markers_extras_and_named_urls() -> None:
+    text = (
+        'torchvision>=0.20 ; sys_platform == "linux"\n'
+        "requests[socks,Security]~=2.31\n"
+        "mypkg @ git+https://github.com/example/mypkg.git@v1\n"
+    )
+
+    deps = by_name(parse_requirements_text(text).dependencies)
+
+    assert deps["torchvision"].environment_marker == 'sys_platform == "linux"'
+    assert deps["requests"].extras == ["security", "socks"]
+    assert deps["mypkg"].source_type is DependencySourceType.GIT
+    assert deps["mypkg"].additional_metadata["url"].startswith("git+https://")
+
+
+def test_index_options_are_attached_to_registry_dependencies_only() -> None:
+    text = (
+        "--index-url https://pypi.org/simple\n"
+        "--extra-index-url https://download.pytorch.org/whl/rocm6.2\n"
+        "torch==2.5.0+rocm6.2\n"
+        "mypkg @ git+https://github.com/example/mypkg.git\n"
+    )
+
+    deps = by_name(parse_requirements_text(text).dependencies)
+
+    assert deps["torch"].additional_metadata["index_url"] == "https://pypi.org/simple"
+    assert (
+        deps["torch"].additional_metadata["extra_index_urls"]
+        == "https://download.pytorch.org/whl/rocm6.2"
+    )
+    assert deps["torch"].additional_metadata["local_version"] == "rocm6.2"
+    assert "extra_index_urls" not in deps["mypkg"].additional_metadata
+
+
+def test_direct_references_take_their_name_from_the_file_or_egg() -> None:
+    text = (
+        "./dist/thing-1.0-py3-none-any.whl\n"
+        "https://example.com/flash_attn-2.6.3-cp311-cp311-linux_x86_64.whl\n"
+        "-e git+https://github.com/example/other.git#egg=other_pkg\n"
+    )
+
+    deps = by_name(parse_requirements_text(text).dependencies)
+
+    assert deps["thing"].source_type is DependencySourceType.LOCAL
+    assert deps["thing"].version_specifier == "==1.0"
+    assert deps["flash-attn"].source_type is DependencySourceType.OTHER
+    assert deps["flash-attn"].version_specifier == "==2.6.3"
+    assert deps["other-pkg"].source_type is DependencySourceType.GIT
+    assert deps["other-pkg"].additional_metadata["editable"] is True
+
+
+@pytest.mark.parametrize(
+    ("line", "reason"),
+    [
+        ("-e .", "does not name its package"),
+        ("not a valid ==== line", "Invalid requirement"),
+        ("--weird-option foo", "not supported"),
+        ("-r other.txt", "without a project directory"),
+        ("-r https://example.com/reqs.txt", "Remote requirement files"),
+    ],
+)
+def test_unsupported_lines_are_retained_with_a_reason(line: str, reason: str) -> None:
+    output = parse_requirements_text(f"numpy\n{line}\n")
+
+    assert [d.normalized_name for d in output.dependencies] == ["numpy"]
+    [entry] = output.unsupported_entries
+    assert entry.raw_manifest_entry == line
+    assert entry.line_number == 2
+    assert reason in entry.reason
+
+
+def test_constraint_files_produce_a_warning_not_an_entry() -> None:
+    output = parse_requirements_text("-c constraints.txt\nnumpy\n")
+
+    assert output.unsupported_entries == []
+    assert any("constraints.txt" in warning for warning in output.warnings)
+
+
+def test_includes_are_followed_inside_the_project_only(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "requirements").mkdir(parents=True)
+    (root / "requirements" / "base.txt").write_text(
+        "numpy\n-r ../requirements.txt\n", encoding="utf-8"
+    )
+    (tmp_path / "outside.txt").write_text("evil\n", encoding="utf-8")
+    (root / "requirements.txt").write_text(
+        "-r requirements/base.txt\n-r ../outside.txt\ntorch\n", encoding="utf-8"
+    )
+
+    output = parse_requirements_file(root / "requirements.txt")
+
+    assert sorted(d.normalized_name for d in output.dependencies) == ["numpy", "torch"]
+    assert output.included_files == ["requirements/base.txt"]
+    numpy = by_name(output.dependencies)["numpy"]
+    assert numpy.source_file == "requirements/base.txt"
+    [outside] = output.unsupported_entries
+    assert "outside the project directory" in outside.reason
+
+
+def test_utf16_files_from_powershell_are_decoded(tmp_path: Path) -> None:
+    path = tmp_path / "requirements.txt"
+    path.write_bytes(codecs.BOM_UTF16_LE + "pandas==2.2.0\r\n".encode("utf-16-le"))
+
+    [pandas] = parse_requirements(path)
+
+    assert pandas.normalized_name == "pandas"
+    assert pandas.version_specifier == "==2.2.0"
+
+
+def test_parse_requirements_raises_when_the_file_is_missing(tmp_path: Path) -> None:
+    with pytest.raises(ManifestParseError):
+        parse_requirements(tmp_path / "missing.txt")
+
+
+# -- environment.yml ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("spec", "channel", "name", "version", "build"),
+    [
+        ("numpy", None, "numpy", None, None),
+        ("python=3.11", None, "python", "=3.11", None),
+        ("numpy >=1.25,<2", None, "numpy", ">=1.25,<2", None),
+        ("numpy==1.26.4", None, "numpy", "==1.26.4", None),
+        ("cudatoolkit 11.8.0 h6a678d5_0", None, "cudatoolkit", "11.8.0", "h6a678d5_0"),
+        (
+            "pytorch::pytorch=2.5.0=py3.11_cuda12.1*",
+            "pytorch",
+            "pytorch",
+            "=2.5.0",
+            "py3.11_cuda12.1*",
+        ),
+    ],
+)
+def test_conda_match_specs(
+    spec: str,
+    channel: str | None,
+    name: str,
+    version: str | None,
+    build: str | None,
+) -> None:
+    parsed = parse_conda_spec(spec)
+
+    assert not isinstance(parsed, str)
+    assert (parsed.channel, parsed.name, parsed.version, parsed.build) == (
+        channel,
+        name,
+        version,
+        build,
+    )
+
+
+@pytest.mark.parametrize("spec", ["scipy[version='>=1.0']", "numpy@1.0", "a b c d"])
+def test_unrecognized_conda_specs_return_a_reason(spec: str) -> None:
+    assert isinstance(parse_conda_spec(spec), str)
+
+
+def test_environment_yml_conda_and_pip_sections() -> None:
+    text = (
+        "name: demo\n"
+        "channels:\n"
+        "  - conda-forge\n"
+        "dependencies:\n"
+        "  - python=3.11\n"
+        "  - numpy>=1.26\n"
+        "  - pip\n"
+        "  - pip:\n"
+        "      - transformers==4.46.0\n"
+    )
+
+    output = parse_environment_yml_text(text)
+
+    deps = {(d.package_manager, d.normalized_name): d for d in output.dependencies}
+    assert output.environment_name == "demo"
+    assert output.python_requirement == "==3.11.*"
+    numpy = deps[(PackageManager.CONDA, "numpy")]
+    assert numpy.additional_metadata["line_number"] == 6
+    assert numpy.additional_metadata["environment_channels"] == "conda-forge"
+    transformers = deps[(PackageManager.PIP, "transformers")]
+    assert transformers.additional_metadata["section"] == "pip"
+    assert transformers.additional_metadata["line_number"] == 9
+    assert output.unsupported_entries == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["dependencies: [", "- just\n- a list\n", "dependencies: not-a-list\n"],
+)
+def test_malformed_environment_yml_is_fatal(text: str) -> None:
+    output = parse_environment_yml_text(text)
+
+    assert output.fatal
+    assert output.errors
+
+
+def test_parse_environment_yml_raises_on_invalid_yaml(tmp_path: Path) -> None:
+    path = tmp_path / "environment.yml"
+    path.write_text("dependencies: [", encoding="utf-8")
+
+    with pytest.raises(ManifestParseError):
+        parse_environment_yml(path)
+
+
+# -- project scanning and ParseResult ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected"),
+    [
+        ("requirements.txt", "requirements.txt"),
+        ("requirements-dev.txt", "requirements.txt"),
+        ("requirements/base.txt", "requirements.txt"),
+        ("environment.yaml", "environment.yml"),
+        ("pyproject.toml", "pyproject.toml"),
+        ("setup.py", None),
+        ("notes.txt", None),
+    ],
+)
+def test_detect_manifest_type(filename: str, expected: str | None) -> None:
+    assert detect_manifest_type(filename) == expected
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "constraints.txt",
+        "constraint.txt",
+        "constraints-dev.txt",
+        "constraint_linux.txt",
+        "pinned.txt",
+        "requirements/constraints.txt",
+    ],
+)
+def test_constraint_filenames_are_not_detected_as_manifests(filename: str) -> None:
+    assert detect_manifest_type(filename) is None
+
+
+def test_scan_project_finds_manifests_without_recursing() -> None:
+    found = [p.relative_to(SAMPLE_PROJECT).as_posix() for p in scan_project(SAMPLE_PROJECT)]
+
+    assert found == ["environment.yml", "requirements.txt", "requirements/base.txt"]
+
+
+def test_scan_project_excludes_symlinks_outside_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("evil==1.0\n", encoding="utf-8")
+    link = root / "requirements.txt"
+    link.touch()
+
+    original_resolve = Path.resolve
+
+    def resolved_path(path: Path, strict: bool = False) -> Path:
+        if path == link:
+            return outside.resolve(strict=False)
+        return original_resolve(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", resolved_path)
+
+    assert scan_project(root) == []
+
+
+def test_parse_project_deduplicates_shared_includes(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "requirements").mkdir(parents=True)
+    (root / "requirements" / "base.txt").write_text(
+        "numpy==1.26\n???\n", encoding="utf-8"
+    )
+    (root / "requirements.txt").write_text(
+        "-r requirements/base.txt\n", encoding="utf-8"
+    )
+    (root / "requirements-dev.txt").write_text(
+        "-r requirements/base.txt\n", encoding="utf-8"
+    )
+
+    result = parse_project(root)
+
+    profile = result.project_profile
+    assert profile is not None
+    assert [d.normalized_name for d in profile.dependencies] == ["numpy"]
+    assert profile.dependencies[0].source_file == "requirements/base.txt"
+    assert len(result.unsupported_entries) == 1
+    assert result.unsupported_entries[0].source_file == "requirements/base.txt"
+
+
+def test_project_name_precedence(tmp_path: Path) -> None:
+    root = tmp_path / "folder-name"
+    root.mkdir()
+    (root / "environment.yml").write_text(
+        "name: environment-name\ndependencies:\n  - numpy\n",
+        encoding="utf-8",
+    )
+
+    environment_named = parse_project(root)
+    explicit_named = parse_project(root, project_name="explicit-name")
+
+    assert environment_named.project_profile is not None
+    assert environment_named.project_profile.project_name == "folder-name"
+    assert explicit_named.project_profile is not None
+    assert explicit_named.project_profile.project_name == "explicit-name"
+
+
+def test_parse_sample_project() -> None:
+    result = parse_project(SAMPLE_PROJECT)
+    profile = result.project_profile
 
     assert result.status is ParseStatus.PARTIAL
-    assert result.project_profile is not None
-    assert result.project_profile.dependencies == [dependency]
-    assert result.errors == ["A recoverable parse error."]
-    assert result.warnings == [
-        "A recoverable warning.",
-        "requirements.txt:?: '--some-option' (Unsupported option.)",
+    assert profile is not None
+    assert profile.parser_status is ParseStatus.PARTIAL
+    assert profile.project_id == "sample-project"
+    assert profile.python_requirement == "==3.11.*"
+    assert profile.source_manifests == [
+        "environment.yml",
+        "requirements.txt",
+        "requirements/base.txt",
     ]
-    assert result.project_profile.errors == result.errors
-    assert result.project_profile.warnings == result.warnings
-    assert result.unsupported_entries == [unsupported]
+    assert result.parsed_count == len(profile.dependencies) == 10
+    # base.txt is reached only through requirements.txt, so numpy appears
+    # once from pip and once from conda.
+    pip_numpy = [
+        d for d in profile.dependencies
+        if d.normalized_name == "numpy" and d.package_manager is PackageManager.PIP
+    ]
+    assert len(pip_numpy) == 1
+    assert sorted(e.raw_manifest_entry for e in result.unsupported_entries) == [
+        "-e .",
+        "scipy[version='>=1.0']",
+    ]
+    assert any("'numpy' is declared with different constraints" in w for w in result.warnings)
+
+
+def test_failed_parse_has_no_profile() -> None:
+    result = parse_manifest_text("???", "requirements.txt", project_name="Broken")
+
+    assert result.status is ParseStatus.FAILED
+    assert result.project_profile is None
     assert result.unsupported_count == 1
 
 
-def test_requirements_text_preserves_dependency_evidence_and_rejects_includes() -> None:
-    result = parse_requirements_text(
-        "Torch[vision]==2.5.0 ; python_version >= '3.11'\n-r private.txt\nbad !!! requirement\n",
-        project_id="project-1",
-        project_name="Example",
-    )
+def test_empty_manifest_is_a_successful_parse_with_a_warning() -> None:
+    result = parse_manifest_text("", "requirements.txt", project_name="Empty")
 
-    assert result.status is ParseStatus.PARTIAL
-    assert result.project_profile is not None
-    assert len(result.project_profile.dependencies) == 1
-    dependency = result.project_profile.dependencies[0]
-    assert dependency.normalized_name == "torch"
-    assert dependency.original_name == "Torch"
-    assert dependency.package_manager is PackageManager.PIP
-    assert dependency.version_specifier == "==2.5.0"
-    assert dependency.extras == ["vision"]
-    assert dependency.environment_marker == 'python_version >= "3.11"'
-    assert dependency.raw_manifest_entry.startswith("Torch[vision]==2.5.0")
-    assert result.unsupported_count == 2
-    assert "private.txt" in result.unsupported_entries[0].raw_manifest_entry
-
-
-def test_requirements_with_only_unsupported_entries_fail() -> None:
-    result = parse_requirements_text("-r private.txt\n--unknown-option value\n")
-
-    assert result.status is ParseStatus.FAILED
+    assert result.status is ParseStatus.SUCCESS
     assert result.project_profile is not None
     assert result.project_profile.dependencies == []
-    assert result.unsupported_count == 2
     assert result.warnings
 
 
-def test_requirements_preserve_hashes_and_cuda_rocm_local_versions() -> None:
-    sha256 = "a" * 64
-    sha384 = "b" * 96
-    result = parse_requirements_text(
-        f"torch==2.5.0+cu121 \\\n  --hash=sha256:{sha256}\n"
-        f"pytorch-rocm==2.5.1+rocm6.2.4 --hash sha384:{sha384}\n"
-    )
+def test_project_without_manifests_fails(tmp_path: Path) -> None:
+    (tmp_path / "setup.py").write_text("", encoding="utf-8")
 
-    assert result.status is ParseStatus.SUCCESS
-    assert result.project_profile is not None
-    torch, rocm = result.project_profile.dependencies
-    assert torch.version_specifier == "==2.5.0+cu121"
-    assert torch.additional_metadata["hashes"] == f"sha256:{sha256}"
-    assert "--hash=sha256:" in torch.raw_manifest_entry
-    assert rocm.version_specifier == "==2.5.1+rocm6.2.4"
-    assert rocm.additional_metadata["hashes"] == f"sha384:{sha384}"
-
-
-def test_requirements_support_named_editable_and_direct_references_only() -> None:
-    result = parse_requirements_text(
-        "torch @ https://example.invalid/torch.whl\n"
-        "-e git+https://example.invalid/team/package.git@main#egg=editable-package\n"
-        "-e ../local-project\n"
-        "bad-package==1 --hash=md5:abcdef\n"
-    )
-
-    assert result.status is ParseStatus.PARTIAL
-    assert result.project_profile is not None
-    direct, editable = result.project_profile.dependencies
-    assert direct.normalized_name == "torch"
-    assert direct.additional_metadata["url"] == "https://example.invalid/torch.whl"
-    assert editable.normalized_name == "editable-package"
-    assert editable.additional_metadata["editable"] is True
-    assert editable.source_type.value == "git"
-    assert result.unsupported_count == 2
-    assert any("local-project" in entry.raw_manifest_entry for entry in result.unsupported_entries)
-    assert any("SHA-256" in entry.reason for entry in result.unsupported_entries)
-
-
-def test_environment_yaml_parses_conda_and_nested_pip_declarations() -> None:
-    result = parse_environment_yml_text(
-        """
-name: ai
-dependencies:
-  - python=3.11
-  - numpy=1.26=py311_0
-  - pip:
-      - torch==2.5.0
-      - -e ../local-project
-""",
-        project_id="project-2",
-        project_name="Environment",
-    )
-
-    assert result.status is ParseStatus.PARTIAL
-    assert result.project_profile is not None
-    profile = result.project_profile
-    assert profile.python_requirement == "==3.11.*"
-    assert [dependency.normalized_name for dependency in profile.dependencies] == [
-        "python",
-        "numpy",
-        "torch",
-    ]
-    assert profile.dependencies[0].package_manager is PackageManager.CONDA
-    assert profile.dependencies[0].version_specifier == "==3.11.*"
-    assert profile.dependencies[1].additional_metadata["conda_build"] == "py311_0"
-    assert profile.dependencies[1].version_specifier == "==1.26.*"
-    assert profile.dependencies[2].package_manager is PackageManager.PIP
-    assert result.unsupported_count == 1
-
-
-def test_environment_yaml_parses_nested_pip_with_sibling_keys() -> None:
-    result = parse_environment_yml_text(
-        """
-dependencies:
-  - python=3.11
-  - pip:
-      - torch==2.5.0+cu121
-      - -e git+https://example.invalid/team/package.git@main#egg=editable-package
-    custom-installer:
-      - unsupported-entry
-"""
-    )
-
-    assert result.status is ParseStatus.PARTIAL
-    assert result.project_profile is not None
-    profile = result.project_profile
-    assert profile.python_requirement == "==3.11.*"
-    assert [dependency.normalized_name for dependency in profile.dependencies] == [
-        "python",
-        "torch",
-        "editable-package",
-    ]
-    assert profile.dependencies[1].version_specifier == "==2.5.0+cu121"
-    assert profile.dependencies[2].additional_metadata["editable"] is True
-    assert result.unsupported_count == 1
-    assert "custom-installer" in result.unsupported_entries[0].raw_manifest_entry
-
-
-def test_invalid_environment_yaml_fails_without_executing_yaml_tags() -> None:
-    result = parse_environment_yml_text(
-        "dependencies:\n  - !!python/object/apply:os.system ['echo unsafe']\n",
-    )
+    result = parse_project(tmp_path)
 
     assert result.status is ParseStatus.FAILED
-    assert result.project_profile is not None
-    assert result.project_profile.dependencies == []
-    assert result.errors
+    assert "No supported manifest" in result.errors[0]
 
 
-def test_pyproject_pep621_dependencies_are_parsed_as_manifest_data() -> None:
-    result = parse_pyproject_text(
-        """
-[project]
-name = "example"
-requires-python = ">=3.11"
-dependencies = ["torch>=2.0"]
-
-[project.optional-dependencies]
-dev = ["pytest>=8"]
-""",
-        project_id="project-3",
-        project_name="Example",
-    )
-
-    assert result.status is ParseStatus.SUCCESS
-    assert result.project_profile is not None
-    assert result.project_profile.python_requirement == ">=3.11"
-    assert [dependency.normalized_name for dependency in result.project_profile.dependencies] == [
-        "torch",
-        "pytest",
-    ]
-    assert result.project_profile.dependencies[1].additional_metadata["dependency_group"] == "optional:dev"
-
-
-def test_non_string_requires_python_is_preserved_as_unsupported() -> None:
-    result = parse_pyproject_text(
-        """
-[project]
-name = "invalid-python-requirement"
-requires-python = 311
-dependencies = ["torch>=2"]
-"""
-    )
-
-    assert result.status is ParseStatus.PARTIAL
-    assert result.project_profile is not None
-    assert [dependency.normalized_name for dependency in result.project_profile.dependencies] == [
-        "torch"
-    ]
-    assert result.unsupported_count == 1
-    assert "requires-python = 311" in result.unsupported_entries[0].raw_manifest_entry
-
-
-def test_pyproject_with_no_dependencies_is_a_successful_empty_manifest() -> None:
-    result = parse_pyproject_text('[project]\nname = "empty-project"\n')
-
-    assert result.status is ParseStatus.SUCCESS
-    assert result.project_profile is not None
-    assert result.project_profile.dependencies == []
-
-
-def test_pyproject_without_project_section_fails_as_unsupported() -> None:
-    result = parse_pyproject_text('[tool.ruff]\nline-length = 88\n')
-
-    assert result.status is ParseStatus.FAILED
-    assert result.unsupported_count == 1
-    assert "[project]" in result.unsupported_entries[0].raw_manifest_entry
-
-
-def test_pyproject_with_invalid_project_type_fails_as_unsupported() -> None:
-    result = parse_pyproject_text('project = "not-a-table"\n')
-
-    assert result.status is ParseStatus.FAILED
-    assert result.unsupported_count == 1
-    assert "must be a TOML table" in result.unsupported_entries[0].reason
-
-
-def test_pyproject_dynamic_dependencies_are_not_reported_as_success() -> None:
-    result = parse_pyproject_text(
-        '[project]\nname = "dynamic-project"\ndynamic = ["dependencies"]\n'
-    )
-
-    assert result.status is ParseStatus.FAILED
-    assert result.unsupported_count == 1
-    assert "cannot be resolved" in result.unsupported_entries[0].reason
-
-
-def test_invalid_pyproject_toml_fails_with_error() -> None:
-    result = parse_pyproject_text("[project\nname = ")
+def test_project_root_must_be_a_directory(tmp_path: Path) -> None:
+    result = parse_project(tmp_path / "missing")
 
     assert result.status is ParseStatus.FAILED
     assert result.errors
-    assert result.project_profile is not None
 
 
-def test_mixed_valid_and_unsupported_pyproject_dependencies_are_partial() -> None:
-    result = parse_pyproject_text(
-        '[project]\nname = "mixed-project"\ndependencies = ["torch>=2", "not a valid requirement"]\n',
-    )
-
-    assert result.status is ParseStatus.PARTIAL
-    assert result.project_profile is not None
-    assert [dependency.normalized_name for dependency in result.project_profile.dependencies] == [
-        "torch"
-    ]
-    assert result.unsupported_count == 1
-    assert "not a valid requirement" in result.unsupported_entries[0].raw_manifest_entry
+# -- request parsing ---------------------------------------------------------
 
 
-def test_poetry_dependencies_are_reported_unsupported_instead_of_ignored() -> None:
-    result = parse_pyproject_text(
-        """
-[project]
-name = "poetry-project"
+@pytest.mark.parametrize("encode", [lambda p: p, json.dumps, lambda p: json.dumps(p).encode()])
+def test_example_request_is_parsed(encode) -> None:
+    request = parse_analysis_request(encode(EXAMPLE_REQUEST))
 
-[tool.poetry.dependencies]
-python = "^3.11"
-torch = "^2.5"
-""",
-    )
-
-    assert result.status is ParseStatus.FAILED
-    assert result.unsupported_count == 2
-    assert any("torch" in entry.raw_manifest_entry for entry in result.unsupported_entries)
+    assert request.schema_version == "1.0"
+    assert request.hardware.target_id == "gpu-001"
+    assert request.hardware.compute_backend == "CUDA"
+    assert request.parse_result.status is ParseStatus.SUCCESS
+    profile = request.parse_result.project_profile
+    assert profile.project_id == "project-001"
+    assert profile.project_name == "My PyTorch Project"
+    assert [d.normalized_name for d in profile.dependencies] == ["torch"]
 
 
-def test_pep621_dependencies_and_poetry_declarations_are_partial() -> None:
-    result = parse_pyproject_text(
-        """
-[project]
-name = "mixed-format-project"
-dependencies = ["torch>=2"]
+def test_environment_request_uses_environment_text() -> None:
+    payload = json.loads(json.dumps(EXAMPLE_REQUEST))
+    payload["project"] = {
+        "project_id": "p",
+        "project_name": "Conda project",
+        "manifest_type": "environment.yml",
+        "environment_text": "dependencies:\n  - python=3.11\n",
+    }
 
-[tool.poetry.dependencies]
-python = "^3.11"
-torch = "^2.5"
-"""
-    )
+    request = parse_analysis_request(payload)
 
-    assert result.status is ParseStatus.PARTIAL
-    assert result.project_profile is not None
-    assert [dependency.normalized_name for dependency in result.project_profile.dependencies] == [
-        "torch"
-    ]
-    assert result.unsupported_count == 2
-    assert any("python" in entry.raw_manifest_entry for entry in result.unsupported_entries)
-    assert any("torch" in entry.raw_manifest_entry for entry in result.unsupported_entries)
+    assert request.parse_result.project_profile.python_requirement == "==3.11.*"
 
 
-def test_malformed_poetry_dependencies_are_retained_as_unsupported() -> None:
-    result = parse_pyproject_text(
-        """
-[project]
-name = "poetry-project"
+def test_pyproject_request_uses_shared_manifest_text_and_preserves_source() -> None:
+    payload = json.loads(json.dumps(EXAMPLE_REQUEST))
+    payload["project"] = {
+        "project_id": "p",
+        "project_name": "Python project",
+        "manifest_type": "pyproject.toml",
+        "requirements_text": '[project]\ndependencies = ["torch==2.5.0"]\n',
+        "source_file": "nested/pyproject.toml",
+    }
 
-[tool.poetry]
-dependencies = ["torch"]
-"""
-    )
+    request = parse_analysis_request(payload)
 
-    assert result.status is ParseStatus.FAILED
-    assert result.unsupported_count == 1
-    assert "torch" in result.unsupported_entries[0].raw_manifest_entry
-
-
-def test_parse_pyproject_file_retains_read_and_decode_errors(tmp_path) -> None:
-    valid = tmp_path / "pyproject.toml"
-    valid.write_text('[project]\nname = "file-project"\ndependencies = ["torch>=2"]\n')
-    parsed = parse_pyproject_file(valid)
-    assert parsed.status is ParseStatus.SUCCESS
-    assert parsed.project_profile is not None
-    assert [dependency.normalized_name for dependency in parsed.project_profile.dependencies] == [
-        "torch"
+    assert request.parse_result.status is ParseStatus.SUCCESS
+    assert request.parse_result.project_profile.source_manifests == [
+        "nested/pyproject.toml"
     ]
 
-    missing = parse_pyproject_file(tmp_path / "missing.toml")
-    assert missing.status is ParseStatus.FAILED
-    assert "Could not read" in missing.errors[0]
 
-    invalid_encoding = tmp_path / "invalid-encoding.toml"
-    invalid_encoding.write_bytes(b"\xff")
-    decoded = parse_pyproject_file(invalid_encoding)
-    assert decoded.status is ParseStatus.FAILED
-    assert "Could not read" in decoded.errors[0]
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda p: p.update(schema_version="2.0"), "schema_version"),
+        (lambda p: p.pop("hardware"), "'hardware'"),
+        (lambda p: p["project"].pop("project_id"), "project_id"),
+        (lambda p: p["project"].update(manifest_type="setup.py"), "Unsupported manifest type"),
+        (lambda p: p["project"].pop("requirements_text"), "requirements_text"),
+        (lambda p: p["hardware"].pop("target_id"), "Invalid 'hardware'"),
+    ],
+)
+def test_malformed_requests_raise(mutate, message: str) -> None:
+    payload = json.loads(json.dumps(EXAMPLE_REQUEST))
+    mutate(payload)
+
+    with pytest.raises(AnalysisRequestError, match=message):
+        parse_analysis_request(payload)
+
+
+def test_invalid_json_request_raises() -> None:
+    with pytest.raises(AnalysisRequestError, match="not valid JSON"):
+        parse_analysis_request("{not json")
+
+
+def test_invalid_utf8_request_bytes_raise_analysis_request_error() -> None:
+    with pytest.raises(AnalysisRequestError, match="not valid JSON"):
+        parse_analysis_request(b'{"schema_version":"1.0","bad":"\xff"}')
+
+
+@pytest.mark.parametrize(
+    "schema_value",
+    [[], {}, 1, True, None],
+)
+def test_non_string_schema_version_raises_analysis_request_error(schema_value) -> None:
+    payload = json.loads(json.dumps(EXAMPLE_REQUEST))
+    payload["schema_version"] = schema_value
+
+    with pytest.raises(AnalysisRequestError, match="schema_version"):
+        parse_analysis_request(payload)
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["project_id", "project_name", "manifest_type", "requirements_text"],
+)
+def test_non_string_project_fields_raise_analysis_request_error(field: str) -> None:
+    payload = json.loads(json.dumps(EXAMPLE_REQUEST))
+    payload["project"][field] = ["not", "a", "string"]
+
+    with pytest.raises(AnalysisRequestError):
+        parse_analysis_request(payload)
+
+
+def test_non_json_python_values_raise_analysis_request_error() -> None:
+    payload = json.loads(json.dumps(EXAMPLE_REQUEST))
+    payload["hardware"]["vendor"] = {"unexpected": {1, 2}}
+
+    with pytest.raises(AnalysisRequestError, match="JSON-compatible"):
+        parse_analysis_request(payload)

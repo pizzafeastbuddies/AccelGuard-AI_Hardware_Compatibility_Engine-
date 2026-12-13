@@ -19,6 +19,8 @@ has actually been performed.
 
 The requested target platforms are Linux, Windows, and macOS, with Python
 3.11+. Supported static inputs are `requirements.txt`, PEP 621 dependencies
-from `pyproject.toml`, and Conda `environment.yml`. Includes are never followed,
-and project code is never executed. The existing TypeScript analysis endpoint
-remains separate from the Python endpoint.
+from `pyproject.toml`, and Conda `environment.yml`. The inline CLI accepts one
+manifest and cannot resolve relative includes; the project parser follows
+requirements includes only when they remain inside the project root. Project
+code is never executed. The existing TypeScript analysis endpoint remains
+separate from the Python endpoint.

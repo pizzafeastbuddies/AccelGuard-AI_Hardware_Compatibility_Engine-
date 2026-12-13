@@ -80,6 +80,45 @@ def test_cli_emits_one_valid_transport_json_line(tmp_path: Path) -> None:
     } <= response["result"].keys()
 
 
+@pytest.mark.parametrize(
+    ("manifest_type", "manifest_text", "dependency_count"),
+    [
+        ("requirements.txt", "torch==2.5.0\n", 1),
+        (
+            "environment.yml",
+            "dependencies:\n  - python=3.11\n  - pip:\n      - torch==2.5.0\n",
+            2,
+        ),
+        ("pyproject.toml", '[project]\ndependencies = ["torch==2.5.0"]\n', 1),
+    ],
+)
+def test_cli_transports_each_supported_manifest_type(
+    tmp_path: Path,
+    manifest_type: str,
+    manifest_text: str,
+    dependency_count: int,
+) -> None:
+    request = _request()
+    request["project"] = {
+        **request["project"],
+        "manifest_type": manifest_type,
+        "source_file": f"nested/{manifest_type}",
+        "requirements_text": manifest_text,
+    }
+    input_file = tmp_path / "request.json"
+    input_file.write_text(json.dumps(request), encoding="utf-8")
+
+    completed = _run_cli(input_file)
+
+    assert completed.returncode == 0, completed.stderr
+    response = json.loads(completed.stdout)
+    assert response["schema_version"] == "1.0"
+    assert response["status"] == "ok"
+    assert response["mode"] == "real"
+    assert response["result"]["analysis_metadata"]["parser_status"] == "success"
+    assert response["result"]["analysis_metadata"]["dependency_count"] == dependency_count
+
+
 def test_cli_rejects_invalid_json_without_stdout(tmp_path: Path) -> None:
     input_file = tmp_path / "invalid.json"
     input_file.write_text("{invalid", encoding="utf-8")
@@ -144,7 +183,24 @@ def test_cli_rejects_malformed_environment_manifest(tmp_path: Path) -> None:
 
     assert completed.returncode == 3
     assert completed.stdout == ""
-    assert "Invalid environment YAML" in completed.stderr
+    assert "invalid YAML" in completed.stderr
+
+
+def test_cli_rejects_malformed_pyproject_manifest(tmp_path: Path) -> None:
+    request = _request()
+    request["project"] = {
+        **request["project"],
+        "manifest_type": "pyproject.toml",
+        "requirements_text": "[project\nname = 'broken'",
+    }
+    input_file = tmp_path / "invalid-pyproject.json"
+    input_file.write_text(json.dumps(request), encoding="utf-8")
+
+    completed = _run_cli(input_file)
+
+    assert completed.returncode == 3
+    assert completed.stdout == ""
+    assert "Invalid pyproject.toml" in completed.stderr
 
 
 def test_cli_accepts_environment_manifest_and_minimal_hardware(tmp_path: Path) -> None:

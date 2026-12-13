@@ -15,9 +15,7 @@ from accelguard.api import (
 from accelguard.models import HardwareProfile
 from accelguard.models.enums import ParseStatus
 from accelguard.models.result import ParseResult
-from accelguard.parsers.environment_yml import parse_environment_yml_text
-from accelguard.parsers.pyproject import parse_pyproject_text
-from accelguard.parsers.requirements import parse_requirements_text
+from accelguard.parsers.project import parse_manifest_text
 from accelguard.reporting import to_transport_json
 
 MAX_REQUEST_BYTES = 1_048_576
@@ -53,17 +51,13 @@ def _hardware_profile(request: AnalysisHardwareRequest) -> HardwareProfile:
 
 def _manifest_result(request: AnalysisRequest) -> ParseResult:
     project = request.project
-    manifest_type = project.manifest_type
-    parser_options = {
-        "source_file": project.source_file or manifest_type,
-        "project_id": project.project_id,
-        "project_name": project.project_name,
-    }
-    if manifest_type == "requirements.txt":
-        return parse_requirements_text(project.requirements_text, **parser_options)
-    if manifest_type == "environment.yml":
-        return parse_environment_yml_text(project.requirements_text, **parser_options)
-    return parse_pyproject_text(project.requirements_text, **parser_options)
+    return parse_manifest_text(
+        project.requirements_text,
+        project.manifest_type,
+        project_id=project.project_id,
+        project_name=project.project_name,
+        source_file=project.source_file or project.manifest_type,
+    )
 
 
 @app.command()
