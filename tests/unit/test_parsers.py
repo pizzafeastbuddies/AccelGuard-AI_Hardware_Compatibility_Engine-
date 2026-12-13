@@ -414,17 +414,24 @@ def test_scan_project_finds_manifests_without_recursing() -> None:
     assert found == ["environment.yml", "requirements.txt", "requirements/base.txt"]
 
 
-def test_scan_project_excludes_symlinks_outside_root(tmp_path: Path) -> None:
+def test_scan_project_excludes_symlinks_outside_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     root = tmp_path / "project"
     root.mkdir()
     outside = tmp_path / "outside.txt"
     outside.write_text("evil==1.0\n", encoding="utf-8")
-
     link = root / "requirements.txt"
-    try:
-        link.symlink_to(outside)
-    except (OSError, NotImplementedError):
-        pytest.skip("Symlinks are not available in this test environment.")
+    link.touch()
+
+    original_resolve = Path.resolve
+
+    def resolved_path(path: Path, strict: bool = False) -> Path:
+        if path == link:
+            return outside.resolve(strict=False)
+        return original_resolve(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", resolved_path)
 
     assert scan_project(root) == []
 
