@@ -233,7 +233,7 @@ Manual workflow verified:
 
 ---
 
-## V1 boundaries (deliberate)
+## Product boundaries
 
 - No code execution, compilation, benchmarking, or guaranteed repair.
 - No universal CUDA → ROCm → XPU source translator.
@@ -244,3 +244,9 @@ Manual workflow verified:
 - GitHub inspection is manifest-level only and subject to public-repo/API limits.
 
 If information is insufficient, AccelGuard says so. Predictions are preliminary and do not guarantee successful execution.
+
+## Contributors
+
+- [PizzaBuddies (@pizzafeastbuddies)](https://github.com/pizzafeastbuddies) — Python engine foundation and curated PyTorch compatibility knowledge ([#1](https://github.com/pizzafeastbuddies/AccelGuard-AI_Hardware_Compatibility_Engine-/pull/1), [#2](https://github.com/pizzafeastbuddies/AccelGuard-AI_Hardware_Compatibility_Engine-/pull/2)).
+- [Topo Anthony Morolong (@Topo-Anthony-Morolong)](https://github.com/Topo-Anthony-Morolong) — manifest parsing and JSON reporting ([#3](https://github.com/pizzafeastbuddies/AccelGuard-AI_Hardware_Compatibility_Engine-/pull/3)).
+- [Raja Salman (@raja-salman-hq)](https://github.com/raja-salman-hq) — Python engine frontend/backend integration ([#4](https://github.com/pizzafeastbuddies/AccelGuard-AI_Hardware_Compatibility_Engine-/pull/4)).
