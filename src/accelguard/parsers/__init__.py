@@ -15,6 +15,11 @@ from accelguard.parsers.normalizer import (
     normalize_package_name,
     normalize_version_specifier,
 )
+from accelguard.parsers.pyproject import (
+    parse_pyproject,
+    parse_pyproject_file,
+    parse_pyproject_text,
+)
 from accelguard.parsers.project import (
     SUPPORTED_MANIFEST_TYPES,
     build_parse_result,
@@ -23,6 +28,11 @@ from accelguard.parsers.project import (
     parse_manifest_text,
     parse_project,
     scan_project,
+)
+from accelguard.parsers.pyproject import (
+    parse_pyproject,
+    parse_pyproject_file,
+    parse_pyproject_text,
 )
 from accelguard.parsers.request import (
     AnalysisRequest,
@@ -47,6 +57,12 @@ __all__ = [
     "normalize_dependency",
     "normalize_package_name",
     "normalize_version_specifier",
+    "parse_pyproject",
+    "parse_pyproject_file",
+    "parse_pyproject_text",
+    "parse_pyproject",
+    "parse_pyproject_file",
+    "parse_pyproject_text",
     "parse_analysis_request",
     "parse_environment_yml",
     "parse_environment_yml_file",

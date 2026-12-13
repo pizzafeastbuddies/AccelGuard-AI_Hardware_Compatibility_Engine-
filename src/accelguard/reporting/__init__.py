@@ -6,6 +6,7 @@ from accelguard.reporting.reporter import (
     build_report,
     error_to_json,
     to_json,
+    to_transport_json,
 )
 
 __all__ = [
@@ -14,4 +15,5 @@ __all__ = [
     "build_report",
     "error_to_json",
     "to_json",
+    "to_transport_json",
 ]

@@ -253,12 +253,47 @@ def test_analysis_result_keeps_verdict_independent_from_risk() -> None:
     assert not hasattr(result, "compatibility_percentage")
 
 
-def test_public_analysis_api_remains_unimplemented() -> None:
-    with pytest.raises(NotImplementedError):
-        analyze_project(
-            make_project(),
-            [HardwareProfile(target_id="target-1", name="Target")],
+def test_assessed_medium_risk_remains_medium() -> None:
+    result = AnalysisResult(
+        analysis_id="analysis-medium",
+        target_id="target-medium",
+        verdict=Verdict.NEEDS_VALIDATION,
+        risk_level=RiskLevel.MEDIUM,
+        analysis_metadata={"risk_assessment": "performed"},
+    )
+
+    assert result.risk_level is RiskLevel.MEDIUM
+    assert result.analysis_metadata["risk_assessment"] == "performed"
+
+
+def test_unassessed_risk_requires_null_level_and_not_performed_metadata() -> None:
+    with pytest.raises(ValidationError, match="risk_assessment='not_performed'"):
+        AnalysisResult(
+            analysis_id="analysis-null-without-status",
+            target_id="target-1",
+            verdict=Verdict.INSUFFICIENT_INFORMATION,
+            risk_level=None,
         )
+
+    with pytest.raises(ValidationError, match="risk_level must be null"):
+        AnalysisResult(
+            analysis_id="analysis-placeholder",
+            target_id="target-1",
+            verdict=Verdict.INSUFFICIENT_INFORMATION,
+            risk_level=RiskLevel.MEDIUM,
+            analysis_metadata={"risk_assessment": "not_performed"},
+        )
+
+
+def test_public_analysis_api_preserves_uncertainty_without_rules() -> None:
+    results = analyze_project(
+        make_project(),
+        [HardwareProfile(target_id="target-1", name="Target")],
+    )
+
+    assert len(results) == 1
+    assert results[0].verdict is Verdict.INSUFFICIENT_INFORMATION
+    assert results[0].findings == []
 
 
 def test_nested_models_serialize_and_deserialize() -> None:

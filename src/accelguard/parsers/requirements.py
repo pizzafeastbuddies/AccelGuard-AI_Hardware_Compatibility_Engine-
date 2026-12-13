@@ -487,6 +487,19 @@ def parse_requirements_text(
     )
 
 
+def parse_requirement_text(raw_entry: str, *, source_file: str) -> Dependency:
+    """Parse one PEP 508 declaration through the shared requirements reader."""
+    output = parse_requirements_text(raw_entry, source_file)
+    if len(output.dependencies) != 1 or output.unsupported_entries:
+        reason = (
+            output.unsupported_entries[0].reason
+            if output.unsupported_entries
+            else "Expected exactly one PEP 508 requirement."
+        )
+        raise ValueError(reason)
+    return output.dependencies[0]
+
+
 def parse_requirements_file(
     path: Path,
     source_file: str | None = None,

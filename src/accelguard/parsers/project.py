@@ -6,11 +6,12 @@ from collections.abc import Iterable
 from pathlib import Path, PurePath
 
 from accelguard.models import Dependency, ParseResult, ParseStatus, ProjectProfile
-from accelguard.parsers.base import ManifestParseOutput
+from accelguard.parsers.base import ManifestParseOutput, read_manifest_text
 from accelguard.parsers.environment_yml import (
     parse_environment_yml_file,
     parse_environment_yml_text,
 )
+from accelguard.parsers.pyproject import parse_pyproject_text
 from accelguard.parsers.requirements import (
     parse_requirements_file,
     parse_requirements_text,
@@ -18,7 +19,8 @@ from accelguard.parsers.requirements import (
 
 REQUIREMENTS_TXT = "requirements.txt"
 ENVIRONMENT_YML = "environment.yml"
-SUPPORTED_MANIFEST_TYPES = (REQUIREMENTS_TXT, ENVIRONMENT_YML)
+PYPROJECT_TOML = "pyproject.toml"
+SUPPORTED_MANIFEST_TYPES = (REQUIREMENTS_TXT, ENVIRONMENT_YML, PYPROJECT_TOML)
 
 _MANIFEST_TYPE_ALIASES = {
     "requirements.txt": REQUIREMENTS_TXT,
@@ -26,6 +28,8 @@ _MANIFEST_TYPE_ALIASES = {
     "environment.yml": ENVIRONMENT_YML,
     "environment.yaml": ENVIRONMENT_YML,
     "environment": ENVIRONMENT_YML,
+    "pyproject.toml": PYPROJECT_TOML,
+    "pyproject": PYPROJECT_TOML,
 }
 _REQUIREMENTS_DIRECTORY = "requirements"
 _CONSTRAINT_NAME_PREFIXES = ("constraint-", "constraints-", "constraint_", "constraints_", "pinned-", "pinned_", "pins-", "pins_")
@@ -56,6 +60,8 @@ def detect_manifest_type(path: Path | str) -> str | None:
     name = pure.name.lower()
     if name in ("environment.yml", "environment.yaml"):
         return ENVIRONMENT_YML
+    if name == PYPROJECT_TOML:
+        return PYPROJECT_TOML
     if name.endswith(".txt") and name in _CONSTRAINT_NAMES:
         return None
     if name.startswith(_CONSTRAINT_NAME_PREFIXES):
@@ -71,10 +77,10 @@ def detect_manifest_type(path: Path | str) -> str | None:
 def scan_project(root: Path) -> list[Path]:
     """Detect supported manifests in a project root, without recursing.
 
-    Finds ``requirements*.txt``, ``environment.yml`` / ``environment.yaml`` in
-    the root and ``*.txt`` in a ``requirements/`` folder. Virtual environments
-    and nested projects are deliberately not searched. The result is sorted
-    by relative path.
+    Finds ``requirements*.txt``, ``pyproject.toml``, and ``environment.yml`` /
+    ``environment.yaml`` in the root, plus ``*.txt`` in a ``requirements/``
+    folder. Virtual environments and nested projects are deliberately not
+    searched. The result is sorted by relative path.
     """
     root = Path(root)
     if not root.is_dir():
@@ -147,6 +153,28 @@ def parse_manifest_file(
         return parse_requirements_file(path, source_file, root_dir=root)
     if kind == ENVIRONMENT_YML:
         return parse_environment_yml_file(path, source_file, root_dir=root)
+    if kind == PYPROJECT_TOML:
+        try:
+            text = read_manifest_text(path)
+        except (OSError, UnicodeError) as exc:
+            return ManifestParseOutput(
+                source_file=source_file,
+                errors=[f"{source_file}: could not read manifest: {exc}"],
+                fatal=True,
+            )
+        parsed = parse_pyproject_text(text, source_file=source_file)
+        profile = parsed.project_profile
+        return ManifestParseOutput(
+            source_file=source_file,
+            dependencies=list(profile.dependencies) if profile is not None else [],
+            unsupported_entries=list(parsed.unsupported_entries),
+            warnings=list(parsed.warnings),
+            errors=list(parsed.errors),
+            python_requirement=(
+                profile.python_requirement if profile is not None else None
+            ),
+            fatal=parsed.status is ParseStatus.FAILED,
+        )
     return ManifestParseOutput(
         source_file=source_file,
         errors=[f"{source_file}: unsupported manifest type."],
@@ -253,7 +281,10 @@ def build_parse_result(
     warnings.extend(_conflicting_declaration_warnings(outputs))
 
     if not outputs:
-        errors.append("No supported manifest (requirements.txt or environment.yml) was found.")
+        errors.append(
+            "No supported manifest (requirements.txt, environment.yml, "
+            "or pyproject.toml) was found."
+        )
 
     if not dependencies and (errors or unsupported):
         status = ParseStatus.FAILED
@@ -362,6 +393,25 @@ def parse_manifest_text(
     kind = resolve_manifest_type(manifest_type)
     if kind == REQUIREMENTS_TXT:
         output = parse_requirements_text(text, source_file or REQUIREMENTS_TXT)
-    else:
+    elif kind == ENVIRONMENT_YML:
         output = parse_environment_yml_text(text, source_file or ENVIRONMENT_YML)
+    else:
+        parsed = parse_pyproject_text(
+            text,
+            source_file=source_file or PYPROJECT_TOML,
+            project_id=project_id or "manifest",
+            project_name=project_name or "Manifest",
+        )
+        profile = parsed.project_profile
+        output = ManifestParseOutput(
+            source_file=source_file or PYPROJECT_TOML,
+            dependencies=list(profile.dependencies) if profile is not None else [],
+            unsupported_entries=list(parsed.unsupported_entries),
+            warnings=list(parsed.warnings),
+            errors=list(parsed.errors),
+            python_requirement=(
+                profile.python_requirement if profile is not None else None
+            ),
+            fatal=parsed.status is ParseStatus.FAILED,
+        )
     return build_parse_result([output], project_id=project_id, project_name=project_name)

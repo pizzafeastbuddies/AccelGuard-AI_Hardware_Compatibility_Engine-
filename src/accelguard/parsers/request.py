@@ -33,6 +33,7 @@ from pydantic import ValidationError
 from accelguard.models import HardwareProfile, ParseResult
 from accelguard.parsers.project import (
     ENVIRONMENT_YML,
+    PYPROJECT_TOML,
     REQUIREMENTS_TXT,
     parse_manifest_text,
     resolve_manifest_type,
@@ -42,8 +43,10 @@ SUPPORTED_SCHEMA_VERSIONS = frozenset({"1.0"})
 
 _TEXT_FIELDS = {
     REQUIREMENTS_TXT: ("requirements_text", "manifest_text"),
-    ENVIRONMENT_YML: ("environment_text", "manifest_text"),
+    ENVIRONMENT_YML: ("environment_text", "requirements_text", "manifest_text"),
+    PYPROJECT_TOML: ("pyproject_text", "requirements_text", "manifest_text"),
 }
+_MAX_SOURCE_FILE_LENGTH = 1_000
 
 
 class AnalysisRequestError(ValueError):
@@ -132,6 +135,16 @@ def parse_analysis_request(payload: Mapping[str, Any] | str | bytes) -> Analysis
         raise AnalysisRequestError(
             f"'project.{text_fields[0]}' must contain the {manifest_type} content."
         )
+    source_file = project.get("source_file")
+    if source_file is not None and (
+        not isinstance(source_file, str)
+        or not source_file.strip()
+        or len(source_file) > _MAX_SOURCE_FILE_LENGTH
+    ):
+        raise AnalysisRequestError(
+            "'project.source_file' must be a non-empty string of at most "
+            f"{_MAX_SOURCE_FILE_LENGTH} characters."
+        )
 
     try:
         target = HardwareProfile.model_validate(dict(hardware))
@@ -143,6 +156,7 @@ def parse_analysis_request(payload: Mapping[str, Any] | str | bytes) -> Analysis
         manifest_type,
         project_id=project_id,
         project_name=project_name,
+        source_file=source_file,
     )
     return AnalysisRequest(
         schema_version=schema_version,

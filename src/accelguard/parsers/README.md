@@ -304,8 +304,8 @@ Expected:
 **2. Parse your own project.** Replace the path in step 1 with your project
 folder, for example
 `parse_project(r"C:\path\to\your_project")`. Only `requirements*.txt`,
-`requirements/*.txt` and `environment.yml` / `environment.yaml` in that
-folder are read.
+`requirements/*.txt`, `pyproject.toml`, and `environment.yml` /
+`environment.yaml` in that folder are read.
 
 **3. Parse the example API request.**
 
@@ -337,9 +337,14 @@ block with `.venv/bin/python - <<'EOF' ... EOF`.
 
 ## Known limitations
 
-- `pyproject.toml`, `setup.py`, `setup.cfg` and `Pipfile` are not parsed.
+- PEP 621 static dependencies in `pyproject.toml` are parsed. Dynamic
+  dependencies and Poetry declarations are retained as unsupported entries;
+  `setup.py`, `setup.cfg` and `Pipfile` are not parsed.
 - Conda and pip names are not aliased: conda `pytorch` and pip `torch` stay
   distinct. Matching them is left to the compatibility rules.
-- Constraint files (`-c`) are not applied.
+- Constraint files (`-c`) are not applied. Relative requirements includes are
+  followed only by `parse_project` and only when they remain inside the project
+  root; inline manifest requests cannot resolve includes and report them as
+  unsupported.
 - Line numbers in `environment.yml` are found by text search. They can be
   missing for flow-style YAML lists such as `[a, b]`.

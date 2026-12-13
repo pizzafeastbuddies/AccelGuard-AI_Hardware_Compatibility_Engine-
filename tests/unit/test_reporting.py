@@ -19,6 +19,7 @@ from accelguard.reporting import (
     build_report,
     error_to_json,
     to_json,
+    to_transport_json,
 )
 
 EXPECTED_EXAMPLE_REPORT = {
@@ -102,6 +103,25 @@ def test_indent_controls_formatting() -> None:
 
     assert "\n" in to_json(result)
     assert "\n" not in to_json(result, indent=None)
+
+
+def test_transport_report_preserves_the_express_response_contract() -> None:
+    report = json.loads(to_transport_json(make_result()))
+
+    assert report["schema_version"] == "1.0"
+    assert report["status"] == "ok"
+    assert report["mode"] == "real"
+    assert report["result"]["analysis_id"] == "analysis-001"
+    assert report["result"]["risk_level"] == "medium"
+
+
+def test_report_keeps_unassessed_risk_null() -> None:
+    result = make_result(
+        risk_level=None,
+        analysis_metadata={"risk_assessment": "not_performed"},
+    )
+
+    assert build_report(result)["result"]["risk"] is None
 
 
 def test_error_report_without_parse_result() -> None:

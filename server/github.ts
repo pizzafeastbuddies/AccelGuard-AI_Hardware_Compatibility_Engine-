@@ -1,5 +1,15 @@
-import type { Dependency, GithubInspectionResult, RepoMeta } from '../shared/types';
-import { detectManifestKind, parseManifest } from '../shared/parser';
+import {
+  countUnicodeCodePoints,
+  PYTHON_MANIFEST_PREVIEW_MAX_CODE_POINTS,
+  PYTHON_SOURCE_FILE_MAX_CODE_POINTS,
+} from '../shared/types';
+import type {
+  Dependency,
+  GithubInspectionResult,
+  PythonManifestType,
+  RepoMeta,
+} from '../shared/types';
+import { detectManifestKind, parseManifest, type ManifestKind } from '../shared/parser';
 import { dedupeDependencies } from '../shared/catalog';
 
 const API = 'https://api.github.com';
@@ -94,6 +104,48 @@ interface TreeResponse {
 
 const MANIFEST_PATTERN = /(^|\/)(requirements[^/]*\.txt|pyproject\.toml|setup\.py|environment\.ya?ml)$/i;
 const EXCLUDED_DIRS = /(^|\/)(node_modules|\.git|vendor|third_party|site-packages|\.venv|venv|dist|build|examples?|docs?|tests?|benchmarks?)\//i;
+// Preview content is retained only up to 100,000 code points. Dependency inspection
+// keeps a larger bounded prefix to preserve the existing manifest-parsing behavior.
+const MAX_MANIFEST_INSPECTION_CODE_POINTS = 400_000;
+const MAX_MANIFEST_DECODE_CHUNK_BYTES = 64 * 1024;
+
+interface FetchedManifestText {
+  parserText: string;
+  previewText: string | null;
+  tooLarge: boolean;
+  inspectionTruncated: boolean;
+}
+
+function takeCodePointPrefix(
+  text: string,
+  maxCodePoints: number,
+): { prefix: string; codePoints: number; truncated: boolean } {
+  let index = 0;
+  let codePoints = 0;
+  while (index < text.length && codePoints < maxCodePoints) {
+    const codePoint = text.codePointAt(index);
+    index += codePoint !== undefined && codePoint > 0xffff ? 2 : 1;
+    codePoints += 1;
+  }
+  return {
+    prefix: text.slice(0, index),
+    codePoints,
+    truncated: index < text.length,
+  };
+}
+
+function pythonManifestType(kind: ManifestKind): PythonManifestType | null {
+  switch (kind) {
+    case 'requirements':
+      return 'requirements.txt';
+    case 'environment':
+      return 'environment.yml';
+    case 'pyproject':
+      return 'pyproject.toml';
+    case 'setup':
+      return null;
+  }
+}
 
 function manifestPriority(path: string): number {
   const depth = path.split('/').length - 1;
@@ -105,7 +157,11 @@ function manifestPriority(path: string): number {
   return priority;
 }
 
-async function fetchRaw(fullName: string, branch: string, filePath: string): Promise<string | null> {
+async function fetchRaw(
+  fullName: string,
+  branch: string,
+  filePath: string,
+): Promise<FetchedManifestText | null> {
   const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
   const encodedBranch = branch.split('/').map(encodeURIComponent).join('/');
   const url = `${RAW}/${fullName}/${encodedBranch}/${encodedPath}`;
@@ -115,8 +171,81 @@ async function fetchRaw(fullName: string, branch: string, filePath: string): Pro
       signal: AbortSignal.timeout(12000),
     });
     if (!response.ok) return null;
-    const text = await response.text();
-    return text.slice(0, 400_000);
+    if (!response.body) return null;
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    const parserChunks: string[] = [];
+    const previewChunks: string[] = [];
+    let parserCodePoints = 0;
+    let previewCodePoints = 0;
+    let tooLarge = false;
+    let inspectionTruncated = false;
+
+    const appendDecoded = (chunk: string): boolean => {
+      if (!chunk) return false;
+      const parserPrefix = takeCodePointPrefix(
+        chunk,
+        MAX_MANIFEST_INSPECTION_CODE_POINTS - parserCodePoints,
+      );
+      if (parserPrefix.prefix) parserChunks.push(parserPrefix.prefix);
+      parserCodePoints += parserPrefix.codePoints;
+
+      if (parserPrefix.truncated) {
+        inspectionTruncated = true;
+        tooLarge = true;
+        previewChunks.length = 0;
+        return true;
+      }
+
+      if (!tooLarge) {
+        const previewPrefix = takeCodePointPrefix(
+          chunk,
+          PYTHON_MANIFEST_PREVIEW_MAX_CODE_POINTS - previewCodePoints,
+        );
+        if (previewPrefix.truncated) {
+          tooLarge = true;
+          previewChunks.length = 0;
+          previewCodePoints = 0;
+        } else {
+          previewChunks.push(chunk);
+          previewCodePoints += previewPrefix.codePoints;
+        }
+      }
+      return false;
+    };
+
+    const appendBytes = (bytes: Uint8Array | undefined, flush: boolean): boolean => {
+      if (bytes) {
+        for (let offset = 0; offset < bytes.length; offset += MAX_MANIFEST_DECODE_CHUNK_BYTES) {
+          const end = Math.min(offset + MAX_MANIFEST_DECODE_CHUNK_BYTES, bytes.length);
+          if (appendDecoded(decoder.decode(bytes.subarray(offset, end), { stream: true }))) {
+            return true;
+          }
+        }
+      }
+      return flush ? appendDecoded(decoder.decode()) : false;
+    };
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (appendBytes(value, done)) {
+          await reader.cancel();
+          break;
+        }
+        if (done) break;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    return {
+      parserText: parserChunks.join(''),
+      previewText: tooLarge ? null : previewChunks.join(''),
+      tooLarge,
+      inspectionTruncated,
+    };
   } catch {
     return null;
   }
@@ -133,6 +262,8 @@ export async function inspectGithubRepository(url: string): Promise<GithubInspec
   const limitations: string[] = [];
   const files: string[] = [];
   const dependencies: Dependency[] = [];
+  const manifests: GithubInspectionResult['project']['manifests'] = [];
+  const fetchedManifests = new Map<string, FetchedManifestText>();
   let tree: TreeResponse['tree'] = [];
   let treeTruncated = false;
 
@@ -156,27 +287,61 @@ export async function inspectGithubRepository(url: string): Promise<GithubInspec
   if (manifestPaths.length === 0) {
     // Fallback: try common root manifests directly.
     for (const candidate of ['requirements.txt', 'pyproject.toml', 'setup.py', 'environment.yml']) {
-      const text = await fetchRaw(repoData.full_name, repoData.default_branch, candidate);
-      if (text !== null) {
+      const fetched = await fetchRaw(repoData.full_name, repoData.default_branch, candidate);
+      if (fetched !== null) {
         manifestPaths.push(candidate);
+        fetchedManifests.set(candidate, fetched);
       }
     }
   }
 
   for (const manifestPath of manifestPaths) {
-    const text = await fetchRaw(repoData.full_name, repoData.default_branch, manifestPath);
-    if (text === null) {
+    const fetched = fetchedManifests.get(manifestPath)
+      ?? await fetchRaw(repoData.full_name, repoData.default_branch, manifestPath);
+    if (fetched === null) {
       warnings.push(`Could not download ${manifestPath}.`);
       continue;
     }
-    const kind = detectManifestKind(text, manifestPath);
+    const kind = detectManifestKind(fetched.parserText, manifestPath);
+    const manifestType = pythonManifestType(kind);
+    const sourcePathTooLong = countUnicodeCodePoints(manifestPath) > PYTHON_SOURCE_FILE_MAX_CODE_POINTS;
+    const previewStatus = manifestType === null
+      ? 'unsupported'
+      : sourcePathTooLong
+        ? 'source_path_too_long'
+      : fetched.tooLarge
+        ? 'too_large'
+        : fetched.previewText === ''
+          ? 'empty'
+          : 'available';
     const isDev = /(^|\/)(requirements[-_.]?(dev|test)|dev[-_.]?requirements)/i.test(manifestPath);
-    const parsed = parseManifest(text, kind, manifestPath);
+    const parsed = parseManifest(fetched.parserText, kind, manifestPath);
     if (isDev) {
       for (const dep of parsed) dep.group = 'dev';
     }
     files.push(manifestPath);
     dependencies.push(...parsed);
+    manifests.push({
+      path: manifestPath,
+      manifestType,
+      content: manifestType !== null && !fetched.tooLarge ? fetched.previewText : null,
+      previewStatus,
+    });
+    if (previewStatus === 'too_large') {
+      warnings.push(
+        `${manifestPath} exceeds the ${PYTHON_MANIFEST_PREVIEW_MAX_CODE_POINTS.toLocaleString()}-code-point Python preview limit; choose another manifest or paste a smaller section.`,
+      );
+    }
+    if (sourcePathTooLong) {
+      warnings.push(
+        `${manifestPath} exceeds the ${PYTHON_SOURCE_FILE_MAX_CODE_POINTS.toLocaleString()}-code-point source path limit and cannot be sent for Python preview.`,
+      );
+    }
+    if (fetched.inspectionTruncated) {
+      warnings.push(
+        `${manifestPath} exceeds the ${MAX_MANIFEST_INSPECTION_CODE_POINTS.toLocaleString()}-code-point dependency inspection limit; only the initial bounded prefix was inspected.`,
+      );
+    }
   }
 
   const uniqueDeps = dedupeDependencies(dependencies);
@@ -225,6 +390,7 @@ export async function inspectGithubRepository(url: string): Promise<GithubInspec
       repoUrl: repoData.html_url,
       source: 'github',
       dependencies: uniqueDeps,
+      manifests,
       config: {
         usesCustomCudaExtension: cuFiles.length > 0,
         requiresGpu: cuFiles.length > 0,

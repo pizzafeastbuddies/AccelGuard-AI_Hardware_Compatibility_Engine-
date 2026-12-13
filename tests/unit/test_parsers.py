@@ -385,6 +385,7 @@ def test_parse_environment_yml_raises_on_invalid_yaml(tmp_path: Path) -> None:
         ("requirements-dev.txt", "requirements.txt"),
         ("requirements/base.txt", "requirements.txt"),
         ("environment.yaml", "environment.yml"),
+        ("pyproject.toml", "pyproject.toml"),
         ("setup.py", None),
         ("notes.txt", None),
     ],
@@ -569,13 +570,31 @@ def test_environment_request_uses_environment_text() -> None:
     assert request.parse_result.project_profile.python_requirement == "==3.11.*"
 
 
+def test_pyproject_request_uses_shared_manifest_text_and_preserves_source() -> None:
+    payload = json.loads(json.dumps(EXAMPLE_REQUEST))
+    payload["project"] = {
+        "project_id": "p",
+        "project_name": "Python project",
+        "manifest_type": "pyproject.toml",
+        "requirements_text": '[project]\ndependencies = ["torch==2.5.0"]\n',
+        "source_file": "nested/pyproject.toml",
+    }
+
+    request = parse_analysis_request(payload)
+
+    assert request.parse_result.status is ParseStatus.SUCCESS
+    assert request.parse_result.project_profile.source_manifests == [
+        "nested/pyproject.toml"
+    ]
+
+
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
         (lambda p: p.update(schema_version="2.0"), "schema_version"),
         (lambda p: p.pop("hardware"), "'hardware'"),
         (lambda p: p["project"].pop("project_id"), "project_id"),
-        (lambda p: p["project"].update(manifest_type="pyproject.toml"), "Unsupported manifest type"),
+        (lambda p: p["project"].update(manifest_type="setup.py"), "Unsupported manifest type"),
         (lambda p: p["project"].pop("requirements_text"), "requirements_text"),
         (lambda p: p["hardware"].pop("target_id"), "Invalid 'hardware'"),
     ],

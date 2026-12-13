@@ -36,7 +36,7 @@ def build_report(result: AnalysisResult) -> dict[str, Any]:
         "status": STATUS_OK,
         "result": {
             "verdict": result.verdict.value,
-            "risk": result.risk_level.value,
+            "risk": result.risk_level.value if result.risk_level is not None else None,
             "findings": [finding.model_dump(mode="json") for finding in result.findings],
             "recommendations": list(result.recommendations),
         },
@@ -72,6 +72,20 @@ def _dumps(report: dict[str, Any], indent: int | None) -> str:
 def to_json(result: AnalysisResult, *, indent: int | None = 2) -> str:
     """Serialize a completed analysis result as a JSON report."""
     return _dumps(build_report(result), indent)
+
+
+def to_transport_json(result: AnalysisResult) -> str:
+    """Serialize the versioned result envelope consumed by the Express adapter."""
+    return json.dumps(
+        {
+            "schema_version": REPORT_SCHEMA_VERSION,
+            "status": STATUS_OK,
+            "mode": "real",
+            "result": json.loads(result.model_dump_json()),
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
 
 
 def error_to_json(
