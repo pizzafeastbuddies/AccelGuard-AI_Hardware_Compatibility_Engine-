@@ -41,17 +41,35 @@ class ParseResult(BaseModel):
 
 
 class AnalysisResult(BaseModel):
-    """Compatibility outcome for one target; verdict and risk are independent."""
+    """Compatibility outcome; a null risk level means risk was not assessed."""
 
     model_config = ConfigDict(frozen=True)
 
     analysis_id: str = Field(min_length=1)
     target_id: str = Field(min_length=1)
     verdict: Verdict
-    risk_level: RiskLevel
+    risk_level: RiskLevel | None = Field(
+        description=(
+            "Null means risk assessment was not performed and requires "
+            "analysis_metadata.risk_assessment='not_performed'."
+        )
+    )
     findings: list[Finding] = Field(default_factory=list)
     recommendations: list[str] = Field(default_factory=list)
     analysis_metadata: dict[str, str | int | float | bool | None] = Field(
         default_factory=dict
     )
     validation_status: ValidationStatus = ValidationStatus.NOT_RUN
+
+    @model_validator(mode="after")
+    def validate_risk_assessment(self) -> "AnalysisResult":
+        assessment = self.analysis_metadata.get("risk_assessment")
+        if self.risk_level is None and assessment != "not_performed":
+            raise ValueError(
+                "A null risk_level requires analysis_metadata.risk_assessment='not_performed'."
+            )
+        if assessment == "not_performed" and self.risk_level is not None:
+            raise ValueError(
+                "risk_level must be null when risk assessment was not performed."
+            )
+        return self

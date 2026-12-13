@@ -1,0 +1,12 @@
+name: sample-env
+channels:
+  - pytorch
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pytorch::pytorch=2.5.0=py3.11_cuda12.1*
+  - numpy>=1.25,<2
+  - scipy[version='>=1.0']
+  - pip
+  - pip:
+      - transformers==4.46.0

@@ -1,5 +1,88 @@
 import type { Analysis, GithubInspectionResult, HealthInfo } from '@shared/types';
 
+export type PythonVerdict =
+  | 'compatible'
+  | 'incompatible'
+  | 'needs_validation'
+  | 'insufficient_information';
+export type PythonRiskLevel = 'low' | 'medium' | 'high' | 'critical';
+export type PythonValidationStatus =
+  | 'not_run'
+  | 'passed'
+  | 'partial'
+  | 'failed'
+  | 'not_applicable';
+export type PythonEvidenceType =
+  | 'manifest'
+  | 'hardware_profile'
+  | 'user_input'
+  | 'system_metadata'
+  | 'unknown';
+export type PythonFindingSeverity = 'info' | 'low' | 'medium' | 'high' | 'critical' | 'unknown';
+export type PythonConfidence = 'low' | 'medium' | 'high' | 'unknown';
+
+export interface PythonAnalyzeRequest {
+  schema_version: '1.0';
+  project: {
+    project_id: string;
+    project_name: string;
+    manifest_type: 'requirements.txt' | 'pyproject.toml' | 'environment.yml';
+    source_file?: string | null;
+    requirements_text: string;
+  };
+  hardware: {
+    target_id: string;
+    name: string;
+    vendor: string;
+    compute_backend: string | null;
+    operating_system?: 'linux' | 'windows' | 'macos' | null;
+    os_version?: string | null;
+    architecture?: string | null;
+    device_name?: string | null;
+    driver_version?: string | null;
+    python_version?: string | null;
+    framework_versions?: Record<string, string>;
+    preset_id?: string | null;
+  };
+}
+
+export interface PythonFinding {
+  finding_id: string;
+  rule_id: string;
+  category: string;
+  severity: PythonFindingSeverity;
+  evidence_type?: PythonEvidenceType;
+  message: string;
+  evidence?: PythonEvidenceItem[];
+  recommendation?: string | null;
+  confidence?: PythonConfidence;
+  affected_dependencies?: string[];
+}
+
+export interface PythonEvidenceItem {
+  evidence_type: PythonEvidenceType;
+  source: string;
+  description: string;
+  observed_value?: string | null;
+  metadata?: Record<string, string | number | boolean | null>;
+}
+
+export interface PythonAnalysisResponse {
+  schema_version: '1.0';
+  status: 'ok';
+  mode?: 'mock' | 'real';
+  result: {
+    analysis_id: string;
+    target_id: string;
+    verdict: PythonVerdict;
+    risk_level: PythonRiskLevel | null;
+    findings: PythonFinding[];
+    recommendations: string[];
+    analysis_metadata?: Record<string, string | number | boolean | null>;
+    validation_status: PythonValidationStatus;
+  };
+}
+
 export class ApiError extends Error {
   status: number;
   hint?: string;
@@ -56,6 +139,11 @@ export const api = {
   getAnalysis: (id: string) => request<Analysis>(`/api/analyses/${id}`),
   analyze: (body: unknown) =>
     request<Analysis>('/api/analyze', { method: 'POST', body: JSON.stringify(body) }),
+  analyzeWithPython: (body: PythonAnalyzeRequest) =>
+    request<PythonAnalysisResponse>('/api/python/analyze', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   inspectGithub: (url: string) =>
     request<GithubInspectionResult>('/api/inspect/github', {
       method: 'POST',

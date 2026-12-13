@@ -26,9 +26,16 @@ import {
   updateAnalysis,
 } from './store';
 import { seedDemoAnalyses } from './seed';
-import { analyzeSchema, explainSchema, formatZodError, githubInspectSchema } from './schemas';
+import {
+  analyzeSchema,
+  explainSchema,
+  formatZodError,
+  githubInspectSchema,
+  pythonAnalyzeSchema,
+} from './schemas';
 import { GithubInspectionError, inspectGithubRepository } from './github';
 import { explainAnalysis, llmConfigured, llmModelName } from './llm';
+import { getPythonServiceMode, PythonServiceError, runPythonAnalysis } from './pythonService';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 8787;
@@ -50,6 +57,7 @@ app.get('/api/health', (_req, res) => {
     llmConfigured: llmConfigured(),
     llmModel: llmConfigured() ? llmModelName() : undefined,
     storage: 'json-file',
+    pythonMode: getPythonServiceMode(),
   });
 });
 
@@ -106,6 +114,39 @@ app.post(
     res.status(201).json(analysis);
   }),
 );
+
+
+app.post('/api/python/analyze', asyncRoute(async (req, res) => {
+  const parsed = pythonAnalyzeSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    res.status(400).json({
+      status: 'error',
+      error: formatZodError(parsed.error),
+    });
+    return;
+  }
+
+  try {
+    const result = await runPythonAnalysis(parsed.data);
+    res.status(200).json(result);
+  } catch (error) {
+    if (error instanceof PythonServiceError) {
+      res.status(error.status).json({
+        status: 'error',
+        error: error.message,
+        mode: getPythonServiceMode(),
+      });
+      return;
+    }
+    console.error('[api] Unexpected Python integration error:', error);
+    res.status(500).json({
+      status: 'error',
+      error: 'Python analysis could not be started.',
+      mode: getPythonServiceMode(),
+    });
+  }
+}));
 
 app.delete(
   '/api/analyses/:id',
